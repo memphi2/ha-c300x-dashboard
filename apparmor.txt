@@ -40,6 +40,7 @@ profile c300x_dashboard flags=(attach_disconnected,mediate_deleted) {
 
   # The ports for the station, the local RTSP server, Home Assistant and the
   # Supervisor, and name resolution. No raw sockets.
+  /run/supervisor/api/supervisor.sock rw,
   network inet stream,
   network inet6 stream,
   network inet dgram,

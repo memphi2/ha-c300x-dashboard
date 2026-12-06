@@ -55,9 +55,19 @@ test("config.yaml publishes the image's own ports with the health check on the H
   assert.deepEqual(Object.keys(config.ports).sort(), ports);
   assert.deepEqual(Object.keys(config.ports_description).sort(), ports);
   assert.equal(config.watchdog, `http://[HOST]:[PORT:${SPEC.http_port.default}]/health`);
+  assert.deepEqual(config.arch, ["aarch64", "amd64"]);
+});
+
+test("socket-only Supervisor sign-in has an AppArmor write rule for the socket alone", () => {
+  const socket = "/run/supervisor/api/supervisor.sock";
+  assert.equal(config.apparmor, true);
   assert.equal(config.homeassistant_api, true);
   assert.equal(config.supervisor_api_tcp, false);
-  assert.deepEqual(config.arch, ["aarch64", "amd64"]);
+  assert.equal(parseOptions({}, { supervisorSocket: socket }).config.supervisorSocket, socket);
+  const rules = readFileSync(path.join(APP, "apparmor.txt"), "utf8").split("\n")
+    .map(line => line.split("#", 1)[0].trim());
+  const runWrites = rules.filter(rule => /^(?:owner\s+)?\/run\/\S*\s+\w*w\w*,$/.test(rule));
+  assert.deepEqual(runWrites, [`${socket} rw,`]);
 });
 
 test("config.yaml, the package and the app changelog carry one version", () => {
