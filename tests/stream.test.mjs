@@ -161,6 +161,22 @@ function connect(port) {
   return { socket, data, closed };
 }
 
+test("shutdown closes silent peers without counting them or waiting for their first request", async () => {
+  const setup = await gateWith(() => assert.fail("unexpected viewer"));
+  const accepted = new Promise((resolve) => setup.gate.server.once("connection", resolve));
+  const peer = connect(setup.port);
+  await accepted;
+  const closing = setup.close();
+  try {
+    assert.equal(await Promise.race([closing.then(() => true), sleep(300).then(() => false)]), true);
+    await peer.closed;
+    assert.deepEqual(setup.counts, []);
+  } finally {
+    peer.socket.destroy();
+    await closing;
+  }
+});
+
 test("the gate starts the stream on the first request, passes it on and counts viewers", async (t) => {
   let ensured = 0;
   const setup = await gateWith(async () => {

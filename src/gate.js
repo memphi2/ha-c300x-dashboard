@@ -12,6 +12,7 @@ export class Gate extends EventEmitter {
     this.ensureStream = ensureStream;
     this.log = log;
     this.clients = new Set();
+    this.sockets = new Set();
     this.server = net.createServer((socket) => this.accept(socket));
   }
 
@@ -26,6 +27,8 @@ export class Gate extends EventEmitter {
   }
 
   accept(socket) {
+    this.sockets.add(socket);
+    socket.once("close", () => this.sockets.delete(socket));
     socket.setNoDelay(true);
     socket.on("error", () => {});
     // A bare connection (a port check) starts nothing; the first request does.
@@ -62,7 +65,8 @@ export class Gate extends EventEmitter {
   }
 
   close() {
-    this.dropAll();
-    return new Promise((resolve) => this.server.close(() => resolve()));
+    const closed = new Promise((resolve) => this.server.close(resolve));
+    for (const socket of this.sockets) socket.destroy();
+    return closed;
   }
 }
