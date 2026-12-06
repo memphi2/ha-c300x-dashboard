@@ -36,6 +36,8 @@ connection from the monitor before saving touch. [Move touch to another monitor]
 
 Touches on the display reach the dashboard as real touches: tap, long press,
 scroll and sideways swipes, passed on as they are.
+Use **800×480** for touch. Other picture sizes are view-only, even for an
+already paired monitor. Returning to 800×480 keeps the existing pairing.
 
 With more than one entry in **Dashboards**, a sideways swipe shows the next
 dashboard (finger from right to left) or the previous one (left to right);

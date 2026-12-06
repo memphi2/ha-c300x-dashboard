@@ -152,6 +152,19 @@ test("environment variables are read, the options file wins, text is converted",
   }
 });
 
+test("monitor touch requires its picture size, independent of crop and zoom", () => {
+  const saved = { touch_station: "c300x-000000000001", touch_psk: "a".repeat(64), zoom: 1.25, header_height: 56 };
+  const parse = options => parseOptions({ ...saved, ...options }, { supervisorToken: "test" });
+  for (const [width, height] of [[640, 384], [800, 384], [640, 480], [1280, 720]]) {
+    const { config, warnings } = parse({ width, height });
+    assert.deepEqual([config.width, config.height, config.touch_enabled], [width, height, false]);
+    assert.equal(config.touch_psk, saved.touch_psk);
+    assert.match(warnings.join(" "), /view-only.*800x480/i);
+  }
+  assert.equal(parse({ width: 800, height: 480 }).config.touch_enabled, true);
+  assert.deepEqual(parse({ width: 640, height: 384, touch_enabled: false }).warnings, []);
+});
+
 test("only malformed touch_psk degrades to view-only; other invalid options still fail", () => {
   const parse = raw => parseOptions(raw, { supervisorToken: "supervisor" });
   for (const psk of [false, 42, {}, ["a".repeat(64)], "a".repeat(63), "A".repeat(64), "a".repeat(65)]) {

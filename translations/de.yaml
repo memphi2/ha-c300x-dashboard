@@ -64,7 +64,7 @@ configuration:
     description: Wird von Home Assistant verwaltet. Keine manuelle Eingabe erforderlich.
   touch_enabled:
     name: Touch-Eingabe
-    description: "Gibt Berührungen des Displays an das Dashboard weiter. Nur über HTTPS mit Stationsschlüssel. Aus: der HTTPS-Port bleibt geschlossen."
+    description: "Für Touch die Bildgröße 800×480 wählen. Bei anderen Größen wird das Dashboard nur angezeigt. Touch nutzt HTTPS und den Stationsschlüssel."
   always_encode:
     name: Dauerhaft kodieren
     description: "Ein: der Encoder läuft ständig; ein Zuschauer bekommt das erste Bild nach etwa 0,4 s statt 0,8 s (gemessen auf einem PC), bei dauerhafter Rechenlast. Aus: der Encoder startet mit dem ersten Zuschauer."

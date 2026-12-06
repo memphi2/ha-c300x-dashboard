@@ -61,6 +61,23 @@ for (const [mode, options] of [["user token", {}], ["legacy Supervisor", { acces
   });
 }
 
+test("resizing an already paired monitor disables only touch and restoring its size re-enables it", async t => {
+  const pairing = { touch_station: "c300x-000000000001", touch_psk: "a".repeat(64) };
+  for (const [width, height, expected] of [[640, 384, "off"], [800, 480, "listening"]]) {
+    await t.test(`${width}x${height}`, async step => {
+      const { config } = await launch(step, { ...pairing, width, height });
+      const health = await (await fetch(`http://127.0.0.1:${config.http_port}/health`)).json();
+      assert.equal(health.touch_state, expected);
+      assert.equal(health.encoding, true);
+      if (expected === "off") {
+        const socket = net.connect(config.touch_https_port, "127.0.0.1");
+        step.after(() => socket.destroy());
+        await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" });
+      }
+    });
+  }
+});
+
 test("malformed touch credential leaves media running without a gesture or proof listener", async t => {
   const secret = "not-a-valid-secret-do-not-log";
   const { config, output, dir } = await launch(t, { touch_station: "c300x-000000000001", touch_psk: secret });

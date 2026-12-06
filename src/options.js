@@ -10,6 +10,8 @@ export const THEMES = ["dark", "light", "configured"];
 export const STILL_FORMATS = ["png", "jpeg"];
 export const LOG_LEVELS = ["debug", "info", "warning", "error"];
 export const DASHBOARDS_MAX = 10;
+const MONITOR_WIDTH = 800;
+const MONITOR_HEIGHT = 480;
 
 export const SPEC = {
   // The first is shown at the start; a sideways swipe on the display moves
@@ -22,8 +24,8 @@ export const SPEC = {
   hide_sidebar: { type: "bool", default: true },
   hide_header: { type: "bool", default: true },
   header_height: { type: "int", default: 56, min: 0, max: 200 },
-  width: { type: "int", default: 800, min: 320, max: 1920 },
-  height: { type: "int", default: 480, min: 240, max: 1080 },
+  width: { type: "int", default: MONITOR_WIDTH, min: 320, max: 1920 },
+  height: { type: "int", default: MONITOR_HEIGHT, min: 240, max: 1080 },
   zoom: { type: "float", default: 1, min: 0.5, max: 3 },
   fps: { type: "int", default: 15, min: 1, max: 30 },
   bitrate: { type: "int", default: 3000, min: 250, max: 20000 },
@@ -170,6 +172,10 @@ export function parseOptions(raw, { supervisorToken = "", supervisorSocket } = {
     errors.push("Option access_token: needed when the renderer does not run as a Home Assistant app");
   }
   if (errors.length) return { errors };
+  if (options.touch_enabled && (options.width !== MONITOR_WIDTH || options.height !== MONITOR_HEIGHT)) {
+    options.touch_enabled = false;
+    warnings.push("View-only: set the picture size to 800x480 to use touch on the monitor.");
+  }
   return { config: { ...derive(options, supervisorSocket ? "" : supervisorToken), supervisorSocket }, warnings };
 }
 

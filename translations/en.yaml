@@ -64,7 +64,7 @@ configuration:
     description: Set automatically by Home Assistant. No manual key is needed.
   touch_enabled:
     name: Touch input
-    description: "Passes touches of the display to the dashboard. Requires HTTPS and a station credential. Off: the HTTPS listener stays closed."
+    description: "Use 800×480 for touch. Other picture sizes are view-only. Touch uses HTTPS and a station credential."
   always_encode:
     name: Encode all the time
     description: "On: the encoder runs at all times; a viewer gets the first picture after about 0.4 s instead of 0.8 s (measured on a PC), at the cost of a steady CPU load. Off: the encoder starts with the first viewer."
