@@ -205,14 +205,14 @@ test("the gate closes a viewer when the stream cannot start, and drops all on re
   const failing = await gateWith(async () => { throw new Error("no stream"); });
   t.after(failing.close);
   const refused = connect(failing.port);
-  refused.socket.write("DESCRIBE");
+  refused.socket.write("DESCRIBE rtsp://x/dash RTSP/1.0\r\n\r\n");
   await refused.closed;
   assert.deepEqual(failing.received, []);
 
   const working = await gateWith(async () => {});
   t.after(working.close);
   const viewer = connect(working.port);
-  viewer.socket.write("PLAY");
+  viewer.socket.write("PLAY rtsp://x/dash RTSP/1.0\r\n\r\n");
   for (let i = 0; i < 50 && viewer.data.length === 0; i++) await sleep(10);
   working.gate.dropAll();
   await viewer.closed;

@@ -4,13 +4,15 @@
 
 import { EventEmitter } from "node:events";
 import net from "node:net";
+import { ViewerRequests } from "./rtsp-viewer.js";
 
 export class Gate extends EventEmitter {
-  constructor({ upstreamPort, ensureStream, log }) {
+  constructor({ upstreamPort, ensureStream, log, headerTimeoutMs = 5000 }) {
     super();
     this.upstreamPort = upstreamPort;
     this.ensureStream = ensureStream;
     this.log = log;
+    this.headerTimeoutMs = headerTimeoutMs;
     this.clients = new Set();
     this.sockets = new Set();
     this.server = net.createServer((socket) => this.accept(socket));
@@ -31,9 +33,11 @@ export class Gate extends EventEmitter {
     socket.once("close", () => this.sockets.delete(socket));
     socket.setNoDelay(true);
     socket.on("error", () => {});
-    // A bare connection (a port check) starts nothing; the first request does.
-    socket.once("data", async (first) => {
-      socket.pause();
+    const requests = new ViewerRequests(this.headerTimeoutMs);
+    requests.on("error", () => socket.destroy());
+    socket.once("close", () => requests.destroy());
+    requests.once("readable", async () => {
+      if (!requests.readableLength || requests.destroyed || socket.destroyed) return;
       this.clients.add(socket);
       this.emit("clients", this.clients.size);
       socket.once("close", () => {
@@ -53,10 +57,10 @@ export class Gate extends EventEmitter {
       upstream.on("error", () => socket.destroy());
       upstream.on("close", () => socket.destroy());
       socket.on("close", () => upstream.destroy());
-      upstream.write(first);
-      socket.pipe(upstream);
+      requests.pipe(upstream);
       upstream.pipe(socket);
     });
+    socket.pipe(requests);
   }
 
   // Viewers of a stream that ended reconnect and get the new one.
