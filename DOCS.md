@@ -110,7 +110,7 @@ Every option has a description in the app's **Configuration** tab. In short:
 | Monitor identifier / Touch credential | managed | Home Assistant sets these when saving Page 0. No manual key entry is needed. |
 | Encode all the time, Encoder stop delay | off, 30 s | When the encoder runs. |
 | Reload after an update, Reload interval | on, 0 | When the dashboard is loaded again. |
-| Browser memory limit | 1024 MB | The browser is restarted above it. |
+| Browser memory limit | 1024 MiB | Restarts Chromium when its process tree exceeds this amount of resident anonymous memory. |
 | Stream path, Log level | `dash`, `info` | |
 
 The image uses ports 8564 (RTSP), 8565 (pictures) and 8566 (touch); change the host ports in the
@@ -129,7 +129,9 @@ limit.
 Measured on a desktop PC (AMD Ryzen 7 3800X) with a Home Assistant
 dashboard, in % of one core: the browser about 0 % while the dashboard rests
 and about 20-25 % while it scrolls; the encoder about 10 % at rest and 15-18 %
-while scrolling. Memory: the browser about 520 MB, the encoder about 45 MB.
+while scrolling. That run reported about 520 MB for the browser and 45 MB for
+the encoder under the previous memory accounting; those are not baselines
+for the current limit.
 A touch shows on a player about 0.25 s later. A Raspberry Pi 5 has not been
 measured yet.
 
@@ -142,6 +144,12 @@ of **Dashboards**, `dashboard_path`), whether the encoder runs, the number of vi
 browser's memory, the restarts of each program, and how often the page left
 the dashboard and was brought back (`dashboard_returns`, with the last place
 in `last_left_to`).
+
+`browser_memory_mb` and the restart limit use the same measure for both
+token and socket sign-in: the sum of Linux `RssAnon` for Chromium and its
+descendants, in MiB. This excludes file-backed pages and shared-memory
+mappings. It is not the whole app's RAM usage: Node, FFmpeg and go2rtc are
+outside the browser budget.
 
 ## Troubleshooting
 

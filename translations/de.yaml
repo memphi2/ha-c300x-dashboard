@@ -79,7 +79,7 @@ configuration:
     description: "Lädt das Dashboard alle so viele Minuten neu; 0 (Standard) nie. Nach einem Neustart von Home Assistant wird immer neu geladen."
   chromium_memory_mb:
     name: Speichergrenze des Browsers
-    description: "Speicher in MB, den der Browser nutzen darf, bevor er neu gestartet wird (Standard 1024). Der Neustart dauert einige Sekunden."
+    description: "Startet den Browser neu, wenn seine Prozesse zusammen mehr anonymen Speicher im RAM belegen als hier angegeben (Standard 1024 MiB). Der Neustart dauert einige Sekunden."
   rtsp_path:
     name: Stream-Pfad
     description: "Pfad der Stream-Adresse rtsp://HOST:8564/PFAD (Standard dash). Nur Buchstaben, Ziffern, - und _."

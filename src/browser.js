@@ -398,7 +398,7 @@ export class Browser extends EventEmitter {
     const used = treeMemoryMb(pid);
     this.memoryMb = used;
     if (used > this.config.chromium_memory_mb) {
-      this.process.restart(`uses ${Math.round(used)} MB, limit ${this.config.chromium_memory_mb} MB`);
+      this.process.restart(`uses ${Math.round(used)} MiB anonymous RSS, limit ${this.config.chromium_memory_mb} MiB`);
     }
   }
 

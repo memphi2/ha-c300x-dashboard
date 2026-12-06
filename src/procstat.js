@@ -11,11 +11,11 @@ function read(path) {
 }
 
 // pid -> { ppid, name, ticks } for every process that can be read.
-export function processTable() {
+export function processTable(procDir = "/proc") {
   const table = new Map();
-  for (const entry of readdirSync("/proc")) {
+  for (const entry of readdirSync(procDir)) {
     if (!/^\d+$/.test(entry)) continue;
-    const stat = read(`/proc/${entry}/stat`);
+    const stat = read(`${procDir}/${entry}/stat`);
     const close = stat.lastIndexOf(")");
     if (close === -1) continue;
     const fields = stat.slice(close + 2).split(" ");
@@ -38,20 +38,12 @@ export function treePids(root, table = processTable()) {
   return pids.filter((pid) => table.has(pid));
 }
 
-// Proportional memory (shared pages counted once), in MB. Without access to
-// another user's smaps (the children of the app run as the image's user and
-// the container has no CAP_SYS_PTRACE) the process's own anonymous memory is
-// used: resident size would count Chromium's shared libraries in every one
-// of its processes.
-export function treeMemoryMb(root) {
+// Resident anonymous memory across the tree, in MiB. Unlike smaps_rollup,
+// status is readable across UIDs. Shared libraries stay out of the budget.
+export function treeMemoryMb(root, procDir = "/proc") {
   let kb = 0;
-  for (const pid of treePids(root)) {
-    const pss = /^Pss:\s+(\d+) kB/m.exec(read(`/proc/${pid}/smaps_rollup`));
-    if (pss) {
-      kb += Number(pss[1]);
-      continue;
-    }
-    const anon = /^RssAnon:\s+(\d+) kB/m.exec(read(`/proc/${pid}/status`));
+  for (const pid of treePids(root, processTable(procDir))) {
+    const anon = /^RssAnon:\s+(\d+) kB/m.exec(read(`${procDir}/${pid}/status`));
     if (anon) kb += Number(anon[1]);
   }
   return kb / 1024;

@@ -79,7 +79,7 @@ configuration:
     description: "Loads the dashboard again every this many minutes; 0 (default) never. Home Assistant restarts always reload it."
   chromium_memory_mb:
     name: Browser memory limit
-    description: "Memory in MB the browser may use before it is restarted (1024 by default). The restart takes a few seconds."
+    description: "Restarts the browser when its processes exceed this much resident anonymous memory in total (default 1024 MiB). The restart takes a few seconds."
   rtsp_path:
     name: Stream path
     description: "Path of the stream address rtsp://HOST:8564/PATH (dash by default). Letters, digits, - and _ only."

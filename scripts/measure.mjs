@@ -52,9 +52,8 @@ function watch(tools, url, onFrame) {
   return watchStream(viewer.command, url, onFrame, viewer.prefix);
 }
 
-// CPU in % of one core and memory in MB of a process tree over a window.
-// Memory is read at the ends only: reading smaps blocks this process, which
-// also runs the renderer's pacer.
+// CPU in % of one core; take the larger of the two tree RssAnon samples
+// at the ends of the window, using the same metric as the browser watchdog.
 async function sample(pid, ms) {
   const cpuBefore = treeCpuTicks(pid);
   const memoryBefore = treeMemoryMb(pid);
@@ -77,7 +76,7 @@ async function window(renderer, label, during) {
   stop = true;
   await work;
   const captured = (renderer.pacer.captured - framesBefore) / seconds;
-  out(`${label}: Chromium ${browser.cpu} % CPU, ${browser.memory} MB; ffmpeg ${encoder ? `${encoder.cpu} % CPU, ${encoder.memory} MB` : "not running"}; browser pictures ${captured.toFixed(1)}/s`);
+  out(`${label}: Chromium ${browser.cpu} % CPU, ${browser.memory} MiB anonymous RSS; ffmpeg ${encoder ? `${encoder.cpu} % CPU, ${encoder.memory} MiB anonymous RSS` : "not running"}; browser pictures ${captured.toFixed(1)}/s`);
 }
 
 async function main() {
