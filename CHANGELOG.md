@@ -1,12 +1,15 @@
 # Changes
 
-## Unreleased
+## 0.1.1
 
 - Signs in through the local Supervisor socket when available.
 - The RTSP port accepts viewers, not publishers. An idle connection no longer
   holds up a renderer restart.
 - A mistyped touch credential leaves the stream and still picture available.
   Save Page 0 again to enable encrypted touch.
+- If the stream resolution does not match the monitor's touch coordinates,
+  the dashboard stays view-only to prevent taps on the wrong control.
+- The browser memory limit uses the same measurement with either sign-in method.
 
 ## 0.1.0
 
