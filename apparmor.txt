@@ -17,7 +17,8 @@ profile c300x_dashboard flags=(attach_disconnected,mediate_deleted) {
   /usr/bin/go2rtc rix,
   signal (send,receive) peer=@{profile_name},
   signal (receive) set=(term,int,kill,quit,hup,cont),
-  ptrace (read,trace) peer=@{profile_name},
+  # Read process accounting for the memory limit, not process control.
+  ptrace (read,readby) peer=@{profile_name},
 
   # The image's own files: programs, libraries, fonts and settings are read
   # only. Libraries and Chromium's own files are mapped.
@@ -46,8 +47,8 @@ profile c300x_dashboard flags=(attach_disconnected,mediate_deleted) {
   network netlink raw,
   unix,
 
-  # Node runs as root only to read the options and to start the children as
-  # the image's own user; it owns their work directory and ends them.
+  # Bootstrap reads root-only options. Only socket-based Supervisor sign-in
+  # still needs a root parent to open that socket and manage child processes.
   capability chown,
   capability dac_override,
   capability fowner,

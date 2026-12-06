@@ -27,7 +27,8 @@ COPY package.json LICENSE NOTICE ./
 COPY src ./src
 
 # Node reads the options as root (Supervisor writes /data/options.json for
-# root alone) and starts Chromium, ffmpeg and go2rtc as the user renderer.
+# root alone). Only Supervisor socket sign-in needs a root parent after that.
+# Chromium, ffmpeg and go2rtc always run as the user renderer.
 # Containers give Chromium no user namespaces for its sandbox.
 ENV RENDERER_CHROMIUM=/usr/bin/chromium \
     RENDERER_FFMPEG=/usr/bin/ffmpeg \

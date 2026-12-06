@@ -13,8 +13,6 @@ init: true
 apparmor: true
 homeassistant_api: true
 supervisor_api_tcp: false
-map:
-  - addon_config:rw
 ports:
   8566/tcp: 8566
   8564/tcp: 8564

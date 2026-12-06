@@ -88,18 +88,19 @@ jobs:
           version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
           docker buildx build --load --build-arg BUILD_ARCH="$ARCHITECTURE" --build-arg BUILD_VERSION="$version" --tag renderer:test .
           docker image ls renderer:test
-      - name: Self-test in the image, as the app runs it (root, children as the image user)
+      - name: Self-test in the image after dropping root
         run: docker run --rm renderer:test node /app/src/main.js --selftest
       - name: Pipeline test in the image
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src -e RENDERER_INTEGRATION=1 -e TMPDIR=/tmp renderer:test \
             node --test tests/integration.test.mjs
-      - name: Children run as the image user
+      - name: Standalone sign-in drops root for Node and the media processes
         run: |
           docker run -d --name renderer-user -e RENDERER_HA_URL=http://127.0.0.1:9 -e RENDERER_ACCESS_TOKEN=ci-no-real-token-0000000000 renderer:test
           sleep 15
           docker exec renderer-user ps -o user,comm
-          test "$(docker exec renderer-user ps -o user,comm | awk '$2 ~ /^(chromium|go2rtc)$/ && $1 != "renderer"' | wc -l)" = 0
+          docker exec renderer-user awk '$1=="Uid:" { good=($2==10001 && $3==10001 && $4==10001 && $5==10001) } END { exit !good }' /proc/1/status
+          docker exec renderer-user ps -o user,comm | awk '$2 ~ /^(chromium|go2rtc)$/ { seen[$2]=1; if ($1 != "renderer") bad=1 } END { exit bad || !seen["chromium"] || !seen["go2rtc"] }'
           docker exec renderer-user wget -q -O - http://127.0.0.1:8565/health
           docker rm -f renderer-user
 

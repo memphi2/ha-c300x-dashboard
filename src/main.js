@@ -36,11 +36,24 @@ export function executables(env = process.env) {
   };
 }
 
-// As root (a Home Assistant app) the children run as the image's own user.
+// The image user is also the default when started outside Supervisor as root.
 export function childIdentity(env = process.env) {
-  const uid = Number(env.RENDERER_CHILD_UID);
-  if (typeof process.getuid !== "function" || process.getuid() !== 0 || !Number.isInteger(uid) || uid <= 0) return {};
-  return { uid, gid: Number(env.RENDERER_CHILD_GID) || uid };
+  if (process.getuid?.() !== 0) return {};
+  const uid = Number(env.RENDERER_CHILD_UID ?? 10001);
+  const gid = Number(env.RENDERER_CHILD_GID ?? uid);
+  if (![uid, gid].every((id) => Number.isInteger(id) && id > 0 && id <= 0x7fffffff)) {
+    throw new Error("Renderer UID and GID must be positive non-root IDs");
+  }
+  return { uid, gid };
+}
+
+function asImageUser(common) {
+  const { uid, gid } = common.identity;
+  if (!uid) return common;
+  process.setgroups([]);
+  process.setgid(gid);
+  process.setuid(uid);
+  return { ...common, spawnOptions: {}, identity: {} };
 }
 
 async function main(argv) {
@@ -63,7 +76,7 @@ async function main(argv) {
   };
 
   if (args.includes("--selftest")) {
-    const ok = await selfTest(common);
+    const ok = await selfTest(asImageUser(common));
     removeDir(base);
     process.exit(ok ? 0 : 1);
   }
@@ -95,7 +108,9 @@ async function main(argv) {
 
   const log = createLog({ level: config.log_level, secrets: config.secrets });
   log.info("Renderer", `version ${VERSION}; ${config.width}x${config.height} at ${config.fps} fps, ${config.bitrate} kbit/s; sign-in by ${config.authMode === "token" ? "access token" : "Supervisor"}`);
-  const renderer = await startRenderer({ ...common, config, log });
+  // Supervisor authenticates each new connection through its root-only socket.
+  const runtime = config.authMode === "supervisor" && config.supervisorSocket ? common : asImageUser(common);
+  const renderer = await startRenderer({ ...runtime, config, log });
 
   let stopping = false;
   const stop = async (signal) => {

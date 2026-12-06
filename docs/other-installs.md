@@ -35,9 +35,11 @@ leave the touch address empty. For automatic [secure touch](secure-touch.md),
 install the Home Assistant app instead. The integration configures that app
 through Supervisor; it cannot provision a standalone container or Node process.
 
-The image's Node runs as root only to read the options and
-starts Chromium, FFmpeg and go2rtc as its own user `renderer`; `--user 10001`
-runs everything as that user.
+For a standalone installation the image reads its configuration, then runs
+Node, Chromium, FFmpeg and go2rtc as `renderer`. You can start it directly
+with `--user 10001` if that user can read your options. In the Supervisor app,
+only sign-in through Supervisor's root-only socket needs a root parent; its
+media processes still run as `renderer`. The app needs no shared config folder.
 
 ## Node on a PC
 
