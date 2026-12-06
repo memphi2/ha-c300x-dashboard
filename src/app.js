@@ -16,6 +16,7 @@ import { pageAddress, SUPERVISOR_URL } from "./options.js";
 import { Pacer } from "./pacer.js";
 import { Supervised } from "./supervise.js";
 import { secureTouchServer } from "./secure-touch.js";
+import { childEnv } from "./workdir.js";
 
 const PUBLISH_WAIT_MS = 10000;
 const PUBLISH_POLL_MS = 25;
@@ -58,7 +59,8 @@ function logLines(stream, log, level, area) {
   });
 }
 
-export async function startRenderer({ config: given, log, executables, workDir, noSandbox = false, spawnOptions = {}, identity = {}, version = "", supervisorUrl = SUPERVISOR_URL }) {
+export async function startRenderer({ config: given, log, executables, workDir, noSandbox = false, spawnOptions: provided = {}, identity = {}, version = "", supervisorUrl = SUPERVISOR_URL }) {
+  const spawnOptions = { ...provided, env: childEnv(provided.env, workDir) };
   mkdirSync(workDir, { recursive: true });
   let config = given;
   let coreProxy = null;

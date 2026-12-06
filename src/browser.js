@@ -9,7 +9,7 @@ import { leftDashboard } from "./dashboard.js";
 import { classifySwipe, controlExpression, heading, nextIndex, showExpression } from "./gesture.js";
 import { Supervised } from "./supervise.js";
 import { treeMemoryMb } from "./procstat.js";
-import { ownedDir, removeDir } from "./workdir.js";
+import { childEnv, ownedDir, removeDir } from "./workdir.js";
 
 const WATCH_MS = 5000;
 const LOAD_WATCH_MS = 500;
@@ -135,6 +135,7 @@ export class Browser extends EventEmitter {
         ownedDir(profileDir, identity, { fresh: true });
         const child = spawn(executable, chromiumArgs(config, { profileDir, noSandbox }), {
           ...spawnOptions,
+          env: childEnv(spawnOptions.env),
           stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
         });
         child.stderr.on("data", (chunk) => {

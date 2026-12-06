@@ -6,6 +6,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { childEnv } from "../src/workdir.js";
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -96,7 +97,7 @@ export function watchStream(ffmpeg, url, onFrame, prefix = []) {
     // without that delay, so the viewer does too.
     "-threads", "1",
     "-i", url, "-vf", "scale=4:4,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-flush_packets", "1", "pipe:1",
-  ], { stdio: ["ignore", "pipe", "ignore"] });
+  ], { env: childEnv(), stdio: ["ignore", "pipe", "ignore"] });
   let rest = Buffer.alloc(0);
   let frames = 0;
   let firstFrameMs = null;

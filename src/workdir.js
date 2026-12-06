@@ -17,8 +17,10 @@ export function ownedDir(dir, identity = {}, { fresh = false } = {}) {
 }
 
 // The children get no credentials and a home of their own.
-export function childEnv(env, home) {
-  const out = { ...env, HOME: home, XDG_CONFIG_HOME: `${home}/.config`, XDG_CACHE_HOME: `${home}/.cache` };
+export function childEnv(env = process.env, home) {
+  const out = { ...env };
+  if (home) Object.assign(out, { HOME: home, XDG_CONFIG_HOME: `${home}/.config`, XDG_CACHE_HOME: `${home}/.cache` });
+  delete out.HASSIO_TOKEN;
   delete out.SUPERVISOR_TOKEN;
   delete out.RENDERER_ACCESS_TOKEN;
   delete out.RENDERER_TOUCH_PSK;

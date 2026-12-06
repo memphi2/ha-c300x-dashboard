@@ -9,6 +9,7 @@ import net from "node:net";
 import { startRenderer } from "./app.js";
 import { createLog } from "./log.js";
 import { derive, parseOptions } from "./options.js";
+import { childEnv } from "./workdir.js";
 
 const PAGE = `<!doctype html><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:#123;color:#fff;font:32px sans-serif}
@@ -45,13 +46,13 @@ export function pngSize(buffer) {
 }
 
 // The first video stream as ffprobe reads it over RTSP.
-export function probeStream(ffprobe, url) {
+export function probeStream(ffprobe, url, spawnOptions = {}) {
   return new Promise((resolve, reject) => {
     execFile(ffprobe, [
       "-v", "error", "-rtsp_transport", "tcp", "-select_streams", "v:0",
       "-show_entries", "stream=codec_name,profile,width,height,r_frame_rate,avg_frame_rate,has_b_frames,pix_fmt",
       "-of", "json", url,
-    ], { timeout: 30000 }, (error, stdout, stderr) => {
+    ], { ...spawnOptions, env: childEnv(spawnOptions.env), timeout: 30000 }, (error, stdout, stderr) => {
       if (error) return reject(new Error(stderr.trim() || error.message));
       try {
         const stream = JSON.parse(stdout).streams[0];
@@ -108,7 +109,7 @@ export async function selfTest(common) {
       size ? `${size.width}x${size.height} PNG` : `HTTP ${still.status}`);
 
     const probeAt = Date.now();
-    const stream = await probeStream(common.executables.ffprobe, `rtsp://127.0.0.1:${config.rtsp_port}/${config.rtsp_path}`);
+    const stream = await probeStream(common.executables.ffprobe, `rtsp://127.0.0.1:${config.rtsp_port}/${config.rtsp_path}`, common.spawnOptions);
     expect("stream codec", stream.codec_name === "h264" && /Baseline/.test(stream.profile), `${stream.codec_name} ${stream.profile}`);
     expect("stream size", stream.width === config.width && stream.height === config.height, `${stream.width}x${stream.height}`);
     expect("stream rate", stream.r_frame_rate === `${config.fps}/1`, stream.r_frame_rate);

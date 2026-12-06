@@ -10,7 +10,7 @@ import { startRenderer } from "./app.js";
 import { createLog } from "./log.js";
 import { parseOptions, readOptions } from "./options.js";
 import { selfTest } from "./selftest.js";
-import { childEnv, ownedDir, removeDir } from "./workdir.js";
+import { ownedDir, removeDir } from "./workdir.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const VERSION = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
@@ -55,7 +55,7 @@ async function main(argv) {
   const common = {
     executables: executables(env),
     workDir,
-    spawnOptions: { ...identity, env: childEnv(env, workDir) },
+    spawnOptions: identity,
     identity,
     // Containers offer no user namespaces for Chromium's sandbox.
     noSandbox: env.RENDERER_NO_SANDBOX === "1" || (typeof process.getuid === "function" && process.getuid() === 0),
