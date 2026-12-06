@@ -9,10 +9,24 @@ The station and Home Assistant independently derive a touch-only key from the
 existing station maintenance credential, the station ID and the exact HTTPS
 address. Only that derived key goes to the renderer. TLS 1.2 with
 PSK-AES128-GCM-SHA256 authenticates both peers and encrypts the gestures.
-One renderer accepts one station identity. Save Page 0 again after rotating
-the maintenance credential or changing the renderer address.
+One renderer accepts one station identity. When the integration reinstalls
+the agent and rotates its maintenance credential, it tries to reconnect
+touch. If HA shows a Repairs notice, open Page 0 for that station, check the
+detected addresses and save again. Also save again after changing the renderer
+host or ports.
 
 Switch off **Touch input** in the renderer to disable the HTTPS listener.
 This does not change the RTSP stream or HTTP still image. Keep the media ports
 on your trusted network. A person using the monitor can operate the controls
 visible on the dashboard.
+
+## Change monitors
+
+1. In the **old monitor's** integration options, open Page 0. Clear its
+   **Touch address** and save to keep the picture, or turn Page 0 off.
+2. In the **renderer app's Configuration**, clear **Monitor identifier**
+   and **Touch credential**. Leave **Touch input** on, save and restart the
+   renderer. Neither monitor can send touches until the next step.
+3. In the **new monitor's** integration options, enable Page 0 with the
+   detected addresses and save. HA supplies the new credential and confirms
+   it from that monitor. Do not copy the old key or the maintenance token.

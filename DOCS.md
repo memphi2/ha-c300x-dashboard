@@ -18,18 +18,19 @@
    arrives. While Page 0 is enabled it replaces the other HA display pages;
    disabling it brings them back without deleting them.
 
-**Manual setup:** If the fields are empty or the renderer runs elsewhere, use
-the renderer host's **numeric LAN IPv4**. For example, if it is `192.0.2.10`:
+**Manual setup (view only):** If the renderer runs outside Supervisor, enter
+its **numeric LAN IPv4** in the two picture addresses and leave **Touch
+address** empty. For example, if the renderer is at `192.0.2.10`:
 
 | Integration field | Example with default ports | Purpose |
 | --- | --- | --- |
 | Stream address | `rtsp://192.0.2.10:8564/dash` | Live 800×480 dashboard |
 | Still picture address | `http://192.0.2.10:8565/still` | First picture before the stream is ready |
-| Touch address | `https://192.0.2.10:8566/touch` | Authenticated station client required; leave empty for view-only |
 
 Replace the example IP with your host's address, **not** the station's IP
-or `localhost`. Leaving the touch field empty stops the station sending taps;
-turn **Touch input** off in the app to disable the endpoint for everyone.
+or `localhost`. For touch, use the installed Supervisor app, leave **Touch
+input** on, and save the detected addresses in Page 0. HA checks the
+connection from the monitor before saving touch. [Move touch to another monitor](docs/secure-touch.md#change-monitors).
 
 ## Touch
 
