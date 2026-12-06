@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.2
+
+- Links to Home Assistant's Energy and History panels stay open on the monitor.
+- The dashboard uses the signed-in HA user's language, with the configured HA
+  language as a fallback.
+
 ## 0.1.1
 
 - Signs in through the local Supervisor socket when available.

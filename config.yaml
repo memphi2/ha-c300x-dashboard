@@ -1,5 +1,5 @@
 name: C300X Dashboard Renderer
-version: 0.1.1
+version: 0.1.2
 slug: c300x_dashboard
 description: Shows a Home Assistant dashboard on the display of a BTicino Classe 300X door station
 url: https://github.com/memphi2/ha-c300x-dashboard

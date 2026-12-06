@@ -78,7 +78,11 @@ test("the dashboard on the sign-in proxy's address is checked against that addre
   const base = options();
   const config = { ...base, ...pageAddress(base, "http://127.0.0.1:40000") };
   assert.equal(leftDashboard("http://127.0.0.1:40000/lovelace/2", config), null);
+  assert.equal(leftDashboard("http://127.0.0.1:40000/energy?period=day", config), null);
+  assert.equal(leftDashboard("http://127.0.0.1:40000/history?entity_id=sensor.power", config), null);
   assert.equal(leftDashboard("http://ha:8123/lovelace/0", config), "http://ha:8123/lovelace/0");
+  assert.equal(leftDashboard("http://ha:8123/energy", config), "http://ha:8123/energy");
+  assert.equal(leftDashboard("http://ha:8123/history", config), "http://ha:8123/history");
 });
 
 function standIn(extra = {}) {
@@ -112,6 +116,20 @@ test("a shown dashboard that is left is opened again and counted", () => {
   assert.equal(browser.state, "loading");
   assert.deepEqual(browser.returns, { count: 1, last: "about:blank" });
   assert.match(lines.join(""), /WARNING Browser: the page left the dashboard for about:blank/);
+});
+
+test("opening the Home Assistant Energy or History panel does not reload the dashboard", () => {
+  const { browser, navigations, retries } = standIn();
+  browser.setState("ready");
+  browser.navigated("http://ha:8123/energy");
+  browser.navigated("http://ha:8123/energy/electricity");
+  browser.navigated("http://ha:8123/history?entity_id=sensor.power");
+  assert.deepEqual(navigations, []);
+  assert.deepEqual(retries, []);
+  assert.equal(browser.returns.count, 0);
+  assert.equal(browser.state, "ready");
+  browser.navigated("http://ha:8123/history-other");
+  assert.equal(navigations.length, 1);
 });
 
 test("while the dashboard loads, navigations are left to the page watch", () => {

@@ -59,6 +59,22 @@ function logLines(stream, log, level, area) {
   });
 }
 
+export async function homeAssistantLanguage(config, request = fetch) {
+  try {
+    const response = await request(`${config.baseUrl}/api/config`, {
+      headers: config.authMode === "token" ? { Authorization: `Bearer ${config.access_token}` } : {},
+      redirect: "error",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return null;
+    const { language } = await response.json();
+    return typeof language === "string" && Intl.getCanonicalLocales(language).length ? language : null;
+  } catch {
+    // Language discovery must not prevent the dashboard from opening.
+    return null;
+  }
+}
+
 export async function startRenderer({ config: given, log, executables, workDir, noSandbox = false, spawnOptions: provided = {}, identity = {}, version = "", supervisorUrl = SUPERVISOR_URL }) {
   const spawnOptions = { ...provided, env: childEnv(provided.env, workDir) };
   mkdirSync(workDir, { recursive: true });
@@ -69,6 +85,7 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     // The browser sees a local bootstrap value, not the credential used upstream.
     config = { ...config, ...pageAddress(config, coreProxy.origin), legacySupervisorToken: undefined, supervisorToken: coreProxy.browserToken };
   }
+  config = { ...config, language: await homeAssistantLanguage(config) };
   const apiPort = await freePort();
   const innerRtspPort = await freePort();
   const configFile = path.join(workDir, "go2rtc.yaml");

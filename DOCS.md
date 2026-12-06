@@ -50,12 +50,17 @@ slider, a switch, a color picker, a sideways scrolling card or in an open
 dialog stays with that control. With one dashboard a sideways swipe goes to
 the dashboard as it is.
 
-The browser stays on the configured dashboards: a gesture never goes back in
-its history. If the page goes anywhere else, for example through a link to
+The browser stays on the configured dashboards or the Home Assistant Energy
+and History panels. A gesture never goes back in its history. If the page
+goes anywhere else, for example through a link to
 another dashboard, to the settings or to another site, the app opens the
 dashboard it showed before again.
 
 ## Sign-in
+
+The rendered dashboard uses the signed-in Home Assistant user's language.
+Without a profile language, it uses Home Assistant's configured language
+when available.
 
 Leave **Access token** empty to show the dashboard as the Supervisor's
 Home Assistant user. Nothing needs to be copied. The renderer connects
@@ -164,8 +169,9 @@ outside the browser budget.
 - **The display shows the still but no stream**: check that the station can
   reach port 8564 and that the stream address uses the host's IPv4 address.
 - **A link to another dashboard or to the settings does nothing**: the app
-  keeps the page on the configured dashboards (see **Touch**); link only to
-  views of those dashboards, or add the other dashboard to **Dashboards**.
+  keeps the page on the configured dashboards and the Energy and History
+  panels (see **Touch**). Add another dashboard to **Dashboards** to allow
+  links to it.
 - **Touches land in the wrong place**: set **Header height** to the height of
   Home Assistant's top bar, or turn off **Hide the header**.
 - Set **Log level** to `debug` for every touch and program message.

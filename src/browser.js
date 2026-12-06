@@ -59,7 +59,7 @@ export function chromiumArgs(config, { profileDir, noSandbox }) {
 }
 
 // Runs before the page's own scripts on every load of the Home Assistant
-// origin: the sign-in, the theme and the sidebar setting of this browser.
+// origin: the sign-in and the local preferences of this browser.
 export function pageScript(config) {
   const origin = new URL(config.baseUrl).origin;
   const settings = {
@@ -77,12 +77,14 @@ export function pageScript(config) {
     },
     theme: config.theme === "configured" ? null : { theme: "default", dark: config.theme === "dark" },
     hideSidebar: config.hide_sidebar,
+    language: config.language,
   };
   return `(() => {
   const s = ${JSON.stringify(settings)};
   if (location.origin !== s.origin) return;
   try {
     localStorage.setItem("hassTokens", JSON.stringify(s.tokens));
+    if (s.language) localStorage.setItem("selectedLanguage", JSON.stringify(s.language));
     if (s.theme) localStorage.setItem("selectedTheme", JSON.stringify(s.theme));
     if (s.hideSidebar) localStorage.setItem("dockedSidebar", JSON.stringify("always_hidden"));
   } catch (error) {}
@@ -282,7 +284,7 @@ export class Browser extends EventEmitter {
   }
 
   // The main frame went somewhere: a shown dashboard that is left for a page
-  // that is none of the dashboards is opened again. While loading, the page
+  // outside the allowed views is opened again. While loading, the page
   // watch decides.
   navigated(url) {
     if (this.state !== "ready") return;

@@ -1,4 +1,4 @@
-// Where the page may be: the configured dashboards with all their views.
+// Where the page may be: configured dashboard views and selected HA panels.
 // Anything else (about:blank, another site, another panel) is a page the
 // display must not keep showing.
 
@@ -19,7 +19,7 @@ export function shortUrl(url) {
   }
 }
 
-// null while the main frame shows one of the dashboards, otherwise where it
+// null while the main frame shows an allowed page, otherwise where it
 // is. Error pages and Home Assistant's sign-in are left to the page watch,
 // which retries or reports them.
 export function leftDashboard(url, config) {
@@ -34,6 +34,9 @@ export function leftDashboard(url, config) {
   const home = new URL(config.pageUrls[0]);
   if (parsed.origin !== home.origin || home.origin === "null") return shortUrl(url);
   if (parsed.pathname.startsWith("/auth/")) return null;
+  for (const panel of ["/energy", "/history"]) {
+    if (parsed.pathname === panel || parsed.pathname.startsWith(`${panel}/`)) return null;
+  }
   for (const dashboard of config.dashboards) {
     const prefix = dashboardPrefix(dashboard);
     if (!prefix || parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`)) return null;
