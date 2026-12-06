@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import net from "node:net";
 import path from "node:path";
@@ -13,10 +13,17 @@ import { freePort, ROOT } from "./support.mjs";
 async function launch(t, options = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "renderer-launch-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const env = { PATH: process.env.PATH, TMPDIR: dir, HASSIO_TOKEN: "legacy", SUPERVISOR_TOKEN: "current" };
+  const runtime = path.join(dir, "runtime");
+  mkdirSync(runtime, { mode: 0o700 });
+  if (process.getuid?.() === 0) {
+    // Match the image: the main process reads root's options and then drops privileges.
+    chmodSync(dir, 0o711);
+    chownSync(runtime, 10001, 10001);
+  }
+  const env = { PATH: process.env.PATH, TMPDIR: runtime, HASSIO_TOKEN: "legacy", SUPERVISOR_TOKEN: "current" };
   for (const tool of ["chromium", "ffmpeg", "go2rtc"]) {
-    const file = path.join(dir, tool);
-    writeFileSync(file, '#!/bin/sh\nprintf "%s%s" "${HASSIO_TOKEN+legacy}" "${SUPERVISOR_TOKEN+current}" > "$0.env"\nexec sleep 60\n', { mode: 0o700 });
+    const file = path.join(runtime, tool);
+    writeFileSync(file, '#!/bin/sh\nprintf "%s%s" "${HASSIO_TOKEN+legacy}" "${SUPERVISOR_TOKEN+current}" > "$0.env"\nexec sleep 60\n', { mode: 0o755 });
     env[`RENDERER_${tool.toUpperCase()}`] = file;
   }
   const config = {
@@ -25,7 +32,7 @@ async function launch(t, options = {}) {
     always_encode: true, ...options,
   };
   const file = path.join(dir, "options.json");
-  writeFileSync(file, JSON.stringify(config));
+  writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
   const child = spawn(process.execPath, [path.join(ROOT, "src/main.js"), "--config", file], { env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", chunk => { output += chunk; });
@@ -35,7 +42,7 @@ async function launch(t, options = {}) {
     assert.equal(child.exitCode, null, output);
     try { return await fetch(`http://127.0.0.1:${config.http_port}/health`); } catch { return false; }
   }, { timeoutMs: 5000, what: "renderer HTTP startup" });
-  return { dir, config, output: () => output };
+  return { dir: runtime, config, output: () => output };
 }
 
 test("image entrypoint strips both Supervisor credentials from every renderer child", async t => {
