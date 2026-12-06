@@ -20,10 +20,15 @@ async function launch(t, options = {}) {
     chmodSync(dir, 0o711);
     chownSync(runtime, 10001, 10001);
   }
-  const env = { PATH: process.env.PATH, TMPDIR: runtime, HASSIO_TOKEN: "legacy", SUPERVISOR_TOKEN: "current" };
+  const env = {
+    PATH: process.env.PATH, TMPDIR: runtime, HASSIO_TOKEN: "legacy", SUPERVISOR_TOKEN: "current",
+    RENDERER_ACCESS_TOKEN: "offline-access-token-in-env", RENDERER_TOUCH_PSK: "a".repeat(64),
+  };
+  // Report names only, never credential values.
+  const probe = '#!/bin/sh\nprintf "checked:%s\\n" "${HASSIO_TOKEN+legacy}${SUPERVISOR_TOKEN+supervisor}${RENDERER_ACCESS_TOKEN+access}${RENDERER_TOUCH_PSK+touch}" > "$0.env"\nexec sleep 60\n';
   for (const tool of ["chromium", "ffmpeg", "go2rtc"]) {
     const file = path.join(runtime, tool);
-    writeFileSync(file, '#!/bin/sh\nprintf "%s%s" "${HASSIO_TOKEN+legacy}" "${SUPERVISOR_TOKEN+current}" > "$0.env"\nexec sleep 60\n', { mode: 0o755 });
+    writeFileSync(file, probe, { mode: 0o755 });
     env[`RENDERER_${tool.toUpperCase()}`] = file;
   }
   const config = {
@@ -45,14 +50,16 @@ async function launch(t, options = {}) {
   return { dir: runtime, config, output: () => output };
 }
 
-test("image entrypoint strips both Supervisor credentials from every renderer child", async t => {
-  const { dir } = await launch(t);
-  for (const tool of ["chromium", "ffmpeg", "go2rtc"]) {
-    const file = path.join(dir, tool + ".env");
-    await waitFor(() => existsSync(file), { timeoutMs: 2000, what: tool });
-    assert.equal(readFileSync(file, "utf8"), "", tool);
-  }
-});
+for (const [mode, options] of [["user token", {}], ["legacy Supervisor", { access_token: "" }]]) {
+  test(`${mode} sign-in keeps credentials out of every media child's environment`, async t => {
+    const { dir } = await launch(t, options);
+    for (const tool of ["chromium", "ffmpeg", "go2rtc"]) {
+      const file = path.join(dir, tool + ".env");
+      const report = await waitFor(() => existsSync(file) && readFileSync(file, "utf8"), { timeoutMs: 2000, what: tool });
+      assert.equal(report, "checked:\n", tool);
+    }
+  });
+}
 
 test("malformed touch credential leaves media running without a gesture or proof listener", async t => {
   const secret = "not-a-valid-secret-do-not-log";

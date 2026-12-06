@@ -37,8 +37,8 @@ export function executables(env = process.env) {
 }
 
 // The image user is also the default when started outside Supervisor as root.
-export function childIdentity(env = process.env) {
-  if (process.getuid?.() !== 0) return {};
+export function childIdentity(env = process.env, credentials = process) {
+  if (credentials.getuid?.() !== 0) return {};
   const uid = Number(env.RENDERER_CHILD_UID ?? 10001);
   const gid = Number(env.RENDERER_CHILD_GID ?? uid);
   if (![uid, gid].every((id) => Number.isInteger(id) && id > 0 && id <= 0x7fffffff)) {
@@ -47,13 +47,15 @@ export function childIdentity(env = process.env) {
   return { uid, gid };
 }
 
-function asImageUser(common) {
-  const { uid, gid } = common.identity;
-  if (!uid) return common;
-  process.setgroups([]);
-  process.setgid(gid);
-  process.setuid(uid);
-  return { ...common, spawnOptions: {}, identity: {} };
+export function applyRuntimeIdentity(identity, config, credentials = process) {
+  // Only Supervisor socket sign-in needs root in the parent, never in the children.
+  if (!identity.uid || (config?.authMode === "supervisor" && config.supervisorSocket)) {
+    return { identity, spawnOptions: identity };
+  }
+  credentials.setgroups([]);
+  credentials.setgid(identity.gid);
+  credentials.setuid(identity.uid);
+  return { identity: {}, spawnOptions: {} };
 }
 
 async function main(argv) {
@@ -68,15 +70,13 @@ async function main(argv) {
   const common = {
     executables: executables(env),
     workDir,
-    spawnOptions: identity,
-    identity,
     // Containers offer no user namespaces for Chromium's sandbox.
     noSandbox: env.RENDERER_NO_SANDBOX === "1" || (typeof process.getuid === "function" && process.getuid() === 0),
     version: VERSION,
   };
 
   if (args.includes("--selftest")) {
-    const ok = await selfTest(asImageUser(common));
+    const ok = await selfTest({ ...common, ...applyRuntimeIdentity(identity) });
     removeDir(base);
     process.exit(ok ? 0 : 1);
   }
@@ -108,9 +108,7 @@ async function main(argv) {
 
   const log = createLog({ level: config.log_level, secrets: config.secrets });
   log.info("Renderer", `version ${VERSION}; ${config.width}x${config.height} at ${config.fps} fps, ${config.bitrate} kbit/s; sign-in by ${config.authMode === "token" ? "access token" : "Supervisor"}`);
-  // Supervisor authenticates each new connection through its root-only socket.
-  const runtime = config.authMode === "supervisor" && config.supervisorSocket ? common : asImageUser(common);
-  const renderer = await startRenderer({ ...runtime, config, log });
+  const renderer = await startRenderer({ ...common, ...applyRuntimeIdentity(identity, config), config, log });
 
   let stopping = false;
   const stop = async (signal) => {
