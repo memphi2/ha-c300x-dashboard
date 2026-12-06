@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { startRenderer } from "./app.js";
 import { createLog } from "./log.js";
-import { parseOptions, readOptions, SUPERVISOR_URL } from "./options.js";
+import { parseOptions, readOptions } from "./options.js";
 import { selfTest } from "./selftest.js";
 import { childEnv, ownedDir, removeDir } from "./workdir.js";
 
@@ -60,7 +60,6 @@ async function main(argv) {
     // Containers offer no user namespaces for Chromium's sandbox.
     noSandbox: env.RENDERER_NO_SANDBOX === "1" || (typeof process.getuid === "function" && process.getuid() === 0),
     version: VERSION,
-    supervisorUrl: env.RENDERER_SUPERVISOR_URL || SUPERVISOR_URL,
   };
 
   if (args.includes("--selftest")) {
@@ -74,7 +73,9 @@ async function main(argv) {
   const bootLog = createLog({});
   let parsed;
   try {
-    parsed = parseOptions(readOptions({ file, env }), { supervisorToken: env.SUPERVISOR_TOKEN || "" });
+    parsed = parseOptions(readOptions({ file, env }), {
+      supervisorToken: env.SUPERVISOR_TOKEN || "", supervisorSocket: env.SUPERVISOR_SOCKET,
+    });
   } catch (error) {
     parsed = { errors: [`Options cannot be read (${error.message})`] };
   }

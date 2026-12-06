@@ -134,7 +134,7 @@ export function readOptions({ file, env = process.env } = {}) {
   return raw;
 }
 
-export function parseOptions(raw, { supervisorToken = "" } = {}) {
+export function parseOptions(raw, { supervisorToken = "", supervisorSocket } = {}) {
   const errors = [];
   const options = {};
   for (const key of Object.keys(raw)) {
@@ -154,14 +154,17 @@ export function parseOptions(raw, { supervisorToken = "" } = {}) {
   if (options.width % 2 || options.height % 2) {
     errors.push("Options width and height: H.264 needs even numbers");
   }
-  if (!options.ha_url && !supervisorToken) {
+  if (supervisorSocket !== undefined && supervisorSocket !== "/run/supervisor/api/supervisor.sock") {
+    errors.push("Invalid Supervisor socket path");
+  }
+  if (!options.ha_url && !supervisorToken && !supervisorSocket) {
     errors.push("Option ha_url: needed when the renderer does not run as a Home Assistant app");
   }
-  if (!options.access_token && !supervisorToken) {
+  if (!options.access_token && !supervisorToken && !supervisorSocket) {
     errors.push("Option access_token: needed when the renderer does not run as a Home Assistant app");
   }
   if (errors.length) return { errors };
-  return { config: derive(options, supervisorToken) };
+  return { config: { ...derive(options, supervisorSocket ? "" : supervisorToken), supervisorSocket } };
 }
 
 // The addresses the browser opens, one for each dashboard in the order of the

@@ -63,7 +63,7 @@ export async function startRenderer({ config: given, log, executables, workDir, 
   let config = given;
   let coreProxy = null;
   if (config.authMode === "supervisor") {
-    coreProxy = await startCoreProxy({ coreUrl: config.coreUrl, supervisorUrl, token: config.supervisorToken, log });
+    coreProxy = await startCoreProxy({ coreUrl: config.coreUrl, supervisorUrl, socketPath: config.supervisorSocket, token: config.supervisorToken, log });
     config = { ...config, ...pageAddress(config, coreProxy.origin) };
   }
   const apiPort = await freePort();

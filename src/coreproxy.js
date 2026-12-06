@@ -6,6 +6,7 @@
 // the token and passes the requests on as its own Home Assistant user.
 
 import http from "node:http";
+import { lstat, realpath } from "node:fs/promises";
 import https from "node:https";
 import net from "node:net";
 import tls from "node:tls";
@@ -41,9 +42,17 @@ function forwardHeaders(headers, upstream, token) {
   return out;
 }
 
-export function startCoreProxy({ coreUrl, supervisorUrl, token, log, port = 0 }) {
+export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token, log, port = 0 }) {
   const core = target(coreUrl);
-  const supervisor = target(supervisorUrl);
+  const supervisor = target(socketPath ? "http://supervisor/core" : supervisorUrl);
+  if (socketPath !== undefined) {
+    if (await realpath(socketPath) !== socketPath || !(await lstat(socketPath)).isSocket()) {
+      throw new Error("Invalid Supervisor socket");
+    }
+    supervisor.socketPath = socketPath;
+  } else if (!token) {
+    throw new Error("Supervisor TCP requires an app token");
+  }
   const upgraded = new Set();
 
   const server = http.createServer((req, res) => {
@@ -52,9 +61,10 @@ export function startCoreProxy({ coreUrl, supervisorUrl, token, log, port = 0 })
     const request = (upstream.secure ? https : http).request({
       hostname: upstream.hostname,
       port: upstream.port,
+      socketPath: upstream.socketPath,
       method: req.method,
       path,
-      headers: forwardHeaders(req.headers, upstream, signed && token),
+      headers: forwardHeaders(req.headers, upstream, signed && !upstream.socketPath && token),
       // Core often has a certificate for another name or its own.
       rejectUnauthorized: false,
     }, (answer) => {
@@ -78,7 +88,7 @@ export function startCoreProxy({ coreUrl, supervisorUrl, token, log, port = 0 })
     socket.on("close", () => upgraded.delete(socket));
     const url = new URL(req.url || "/", "http://proxy");
     const [upstream, path, signed] = route(url.pathname, url.search, core, supervisor);
-    const options = { host: upstream.hostname, port: upstream.port };
+    const options = upstream.socketPath ? { path: upstream.socketPath } : { host: upstream.hostname, port: upstream.port };
     const remote = upstream.secure
       ? tls.connect({ ...options, servername: upstream.hostname, rejectUnauthorized: false })
       : net.connect(options);
@@ -87,7 +97,7 @@ export function startCoreProxy({ coreUrl, supervisorUrl, token, log, port = 0 })
       socket.destroy();
     });
     remote.once(upstream.secure ? "secureConnect" : "connect", () => {
-      const headers = forwardHeaders(req.headers, upstream, signed && token);
+      const headers = forwardHeaders(req.headers, upstream, signed && !upstream.socketPath && token);
       headers.connection = "Upgrade";
       headers.upgrade = req.headers.upgrade || "websocket";
       const lines = [`${req.method} ${path} HTTP/1.1`];

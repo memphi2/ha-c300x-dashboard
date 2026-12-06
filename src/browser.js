@@ -65,7 +65,8 @@ export function pageScript(config) {
   const settings = {
     origin,
     tokens: {
-      access_token: config.authMode === "supervisor" ? config.supervisorToken : config.access_token,
+      // The socket authenticates the app, but HA's frontend still needs a nonempty auth frame.
+      access_token: config.authMode === "supervisor" ? (config.supervisorSocket ? "socket" : config.supervisorToken) : config.access_token,
       token_type: "Bearer",
       expires_in: 1800,
       // The frontend keeps tokens only for its own address.

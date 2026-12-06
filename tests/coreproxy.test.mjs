@@ -2,15 +2,18 @@
 
 import assert from "node:assert/strict";
 import http from "node:http";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import net from "node:net";
 import test from "node:test";
 
 import { route, startCoreProxy } from "../src/coreproxy.js";
 import { createLog } from "../src/log.js";
 import { fetchBuffer } from "../src/selftest.js";
+import { parseOptions } from "../src/options.js";
+import { pageScript } from "../src/browser.js";
 
 // Answers every request with what it received; upgrades echo their bytes.
-async function standIn(name) {
+async function standIn(name, socketPath) {
   const seen = [];
   const upgraded = new Set();
   const server = http.createServer((req, res) => {
@@ -18,7 +21,7 @@ async function standIn(name) {
     req.on("data", (chunk) => { body += chunk; });
     req.on("end", () => {
       seen.push({ method: req.method, url: req.url, headers: req.headers, body });
-      res.writeHead(200, { "Content-Type": "application/json", "X-From": name });
+      res.writeHead(req.url.endsWith("/denied") ? 403 : 200, { "Content-Type": "application/json", "X-From": name });
       res.end(JSON.stringify({ from: name, url: req.url }));
     });
   });
@@ -28,10 +31,11 @@ async function standIn(name) {
     socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
     socket.on("data", (chunk) => socket.write(`${name}:${chunk}`));
   });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise((resolve) => socketPath ? server.listen(socketPath, resolve) : server.listen(0, "127.0.0.1", resolve));
   return {
-    url: `http://127.0.0.1:${server.address().port}`,
+    url: socketPath ? null : `http://127.0.0.1:${server.address().port}`,
     seen,
+    disconnect: () => server.closeAllConnections(),
     close: () => new Promise((resolve) => {
       server.close(resolve);
       server.closeAllConnections();
@@ -121,4 +125,43 @@ test("an unreachable upstream answers 502", async (t) => {
   t.after(proxy.close);
   assert.equal((await fetchBuffer(`${proxy.origin}/`)).status, 502);
   assert.equal((await fetchBuffer(`${proxy.origin}/api/states`)).status, 502);
+});
+
+test("socket-only sign-in and invalid advertised paths never select legacy auth", () => {
+  const parsed = parseOptions({}, { supervisorSocket: "/run/supervisor/api/supervisor.sock" });
+  assert.equal(parsed.config?.authMode, "supervisor");
+  assert.match(pageScript(parsed.config), /"access_token":"socket"/);
+  const both = parseOptions({}, { supervisorToken: "secret-legacy", supervisorSocket: parsed.config.supervisorSocket });
+  assert.ok(!pageScript(both.config).includes("secret-legacy"));
+  for (const supervisorSocket of ["", "supervisor.sock", "/run/docker.sock", "/run/supervisor/api/../other"]) {
+    assert.ok(parseOptions({}, { supervisorToken: "legacy", supervisorSocket }).errors);
+  }
+});
+
+test("per-app socket carries REST and WS without bearer; refusals and disconnect never use TCP", async (t) => {
+  const dir = await mkdtemp("/var/tmp/render-socket-");
+  const socketPath = dir + "/supervisor.sock";
+  const unix = await standIn("unix", socketPath);
+  const tcp = await standIn("legacy");
+  const opts = { coreUrl: tcp.url, supervisorUrl: tcp.url + "/core", socketPath, token: "legacy", log: createLog({}) };
+  const proxy = await startCoreProxy(opts);
+  t.after(async () => { await proxy.close(); await unix.close(); await tcp.close(); await rm(dir, { recursive: true, force: true }); });
+  const reply = await fetchBuffer(proxy.origin + "/api/states", { headers: { authorization: "Bearer client" } });
+  assert.equal(reply.headers["x-from"], "unix");
+  assert.equal(unix.seen[0].headers.authorization, undefined);
+  assert.equal((await fetchBuffer(proxy.origin + "/api/denied")).status, 403);
+  await new Promise((resolve, reject) => {
+    const request = http.get(proxy.origin + "/api/websocket", { headers: { Upgrade: "websocket", Connection: "Upgrade" } });
+    request.on("error", reject);
+    request.on("upgrade", (_res, sock) => { sock.destroy(); resolve(); });
+  });
+  assert.deepEqual(unix.seen.map(r => [r.url, r.headers.authorization]), [
+    ["/core/api/states", undefined], ["/core/api/denied", undefined], ["/core/websocket", undefined],
+  ]);
+  await symlink(socketPath, dir + "/other");
+  await assert.rejects(startCoreProxy({ ...opts, socketPath: dir + "/other" }));
+  await rm(socketPath);
+  unix.disconnect();
+  assert.equal((await fetchBuffer(proxy.origin + "/api/states")).status, 502);
+  assert.equal(tcp.seen.length, 0);
 });
