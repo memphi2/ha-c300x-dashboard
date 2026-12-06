@@ -1,0 +1,116 @@
+name: Validate
+
+on:
+  pull_request:
+  push:
+    branches: [main, beta]
+  schedule:
+    - cron: "37 5 * * 2"
+  workflow_dispatch:
+
+# Superseded PR heads can stop; main and scheduled evidence must complete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: lint and unit tests (Node ${{ matrix.node }})
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  app-config:
+    name: app files against the Supervisor's schemas
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # The Supervisor release whose schemas the app files must pass.
+      SUPERVISOR_TAG: "2026.12.0"
+      SUPERVISOR_COMMIT: 8ee64eb99ba042c58a0321e11d3af9f88bce7599
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Fetch the Supervisor source of the pinned release
+        run: |
+          git clone --quiet --depth 1 --branch "$SUPERVISOR_TAG" https://github.com/home-assistant/supervisor.git "$RUNNER_TEMP/supervisor"
+          test "$(git -C "$RUNNER_TEMP/supervisor" rev-parse HEAD)" = "$SUPERVISOR_COMMIT"
+          python -m pip install --quiet -r "$RUNNER_TEMP/supervisor/requirements.txt"
+      - name: Validate config.yaml, translations, repository.yaml and options
+        run: PYTHONPATH="$RUNNER_TEMP/supervisor" python scripts/check_app_config.py
+      - name: Parse the AppArmor profile
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends apparmor
+          apparmor_parser --skip-kernel-load --skip-cache --debug apparmor.txt > /dev/null
+
+  image:
+    name: image (${{ matrix.architecture }})
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # While the repository is private the arm runner costs billed minutes:
+        # aarch64 is built only on a manual run then.
+        include: ${{ fromJSON((github.event.repository.private && github.event_name != 'workflow_dispatch')
+          && '[{"architecture":"amd64","runner":"ubuntu-24.04"}]'
+          || '[{"architecture":"amd64","runner":"ubuntu-24.04"},{"architecture":"aarch64","runner":"ubuntu-24.04-arm"}]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - name: Build the image
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          docker buildx build --load --build-arg BUILD_ARCH="$ARCHITECTURE" --build-arg BUILD_VERSION="$version" --tag renderer:test .
+          docker image ls renderer:test
+      - name: Self-test in the image, as the app runs it (root, children as the image user)
+        run: docker run --rm renderer:test node /app/src/main.js --selftest
+      - name: Pipeline test in the image
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src -e RENDERER_INTEGRATION=1 -e TMPDIR=/tmp renderer:test \
+            node --test tests/integration.test.mjs
+      - name: Children run as the image user
+        run: |
+          docker run -d --name renderer-user -e RENDERER_HA_URL=http://127.0.0.1:9 -e RENDERER_ACCESS_TOKEN=ci-no-real-token-0000000000 renderer:test
+          sleep 15
+          docker exec renderer-user ps -o user,comm
+          test "$(docker exec renderer-user ps -o user,comm | awk '$2 ~ /^(chromium|go2rtc)$/ && $1 != "renderer"' | wc -l)" = 0
+          docker exec renderer-user wget -q -O - http://127.0.0.1:8565/health
+          docker rm -f renderer-user
+
+  dependabot:
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Dependabot configuration
+        run: |
+          grep -F 'package-ecosystem: "github-actions"' .github/dependabot.yml
+          grep -F 'package-ecosystem: "npm"' .github/dependabot.yml
+          grep -F 'package-ecosystem: "docker"' .github/dependabot.yml

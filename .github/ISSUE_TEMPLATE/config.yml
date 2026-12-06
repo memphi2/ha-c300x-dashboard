@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/memphi2/ha-c300x-dashboard/blob/main/DOCS.md
+    about: Setup, sign-in, options, security and troubleshooting.
+  - name: BTicino C300X integration
+    url: https://github.com/memphi2/ha-bticino-c300x/issues
+    about: Questions about the display page itself, the station or the integration.

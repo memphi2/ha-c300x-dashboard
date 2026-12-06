@@ -1,0 +1,8 @@
+node_modules/
+.release/
+*.log
+.env
+.DS_Store
+station.token
+server.key
+stations.json

@@ -1,0 +1,92 @@
+configuration:
+  dashboards:
+    name: Dashboards
+    description: "Paths of the dashboard views to show, as in the browser's address bar after the host, for example /lovelace/0 or /dashboard-door/display. 1 to 10 entries. The first is shown at the start; with more than one, a sideways swipe on the display shows the next (finger to the left) or the previous one (finger to the right), after the last the first again."
+  ha_url:
+    name: Home Assistant address
+    description: "Leave empty in the app: it opens Home Assistant at http://homeassistant:8123. Set it when Home Assistant serves HTTPS or another port (https://homeassistant:8123), or outside the app (http://192.0.2.10:8123). No path."
+  access_token:
+    name: Access token
+    description: "Leave empty in the app: it signs in through the Supervisor as the Supervisor's Home Assistant user. That user is an administrator. Set a long-lived access token (profile, Security) of a user without administrator rights to show the dashboard as that user instead, above all with touch input on a network you do not fully trust. Required outside the app."
+  theme:
+    name: Theme
+    description: "dark or light uses Home Assistant's default theme in that mode; configured uses the theme of the signed-in user. Only this renderer's browser is changed."
+  url_query:
+    name: Address query
+    description: "Optional text added to the dashboard address after a ?, for example kiosk for a kiosk card. Without the leading ?."
+  hide_sidebar:
+    name: Hide the sidebar
+    description: Hides Home Assistant's sidebar in this renderer's browser.
+  hide_header:
+    name: Hide the header
+    description: "Cuts Home Assistant's top bar out of the picture. The browser is made taller by the header height, so the picture keeps its size and touches land where they are seen."
+  header_height:
+    name: Header height
+    description: "Height of Home Assistant's top bar in pixels (56 by default). Only used with Hide the header."
+  width:
+    name: Picture width
+    description: Width of the stream and the still picture in pixels. The Classe 300X display uses 800.
+  height:
+    name: Picture height
+    description: Height of the stream and the still picture in pixels. The Classe 300X display uses 480.
+  zoom:
+    name: Zoom
+    description: "Scale of the dashboard: 1 is 100 %. Above 1 shows larger cards and less of the dashboard."
+  fps:
+    name: Frame rate
+    description: Pictures per second in the stream (15 by default). More costs more CPU on the host.
+  bitrate:
+    name: Bit rate
+    description: Stream bit rate in kbit/s (3000 by default).
+  vbv_buffer:
+    name: Rate buffer
+    description: "Encoder rate buffer (VBV) in kbit; 0 uses the bit rate. A small buffer keeps the rate even but shows artefacts after large changes."
+  keyframe_interval:
+    name: Key frame interval
+    description: "Seconds between key frames (0.5 by default). A player that joins or loses a packet shows a clean picture after at most this time."
+  x264_preset:
+    name: Encoder preset
+    description: "x264 speed against quality. medium (default) gives the cleanest picture; faster presets save CPU but show artefacts on scrolling."
+  jpeg_quality:
+    name: Capture quality
+    description: "JPEG quality of the pictures the browser hands to the encoder (92 by default). Lower saves CPU and shows more blocks."
+  still_format:
+    name: Still picture format
+    description: "Format of the still picture at /still: png (sharp, default) or jpeg (smaller). /still.png and /still.jpg always give that format."
+  still_quality:
+    name: Still picture quality
+    description: JPEG quality of the still picture. Not used for PNG.
+  touch_station:
+    name: Monitor identifier
+    description: Set automatically by Home Assistant when saving Page 0.
+  touch_psk:
+    name: Touch credential
+    description: Set automatically by Home Assistant. No manual key is needed.
+  touch_enabled:
+    name: Touch input
+    description: "Passes touches of the display to the dashboard. Requires HTTPS and a station credential. Off: the HTTPS listener stays closed."
+  always_encode:
+    name: Encode all the time
+    description: "On: the encoder runs at all times; a viewer gets the first picture after about 0.4 s instead of 0.8 s (measured on a PC), at the cost of a steady CPU load. Off: the encoder starts with the first viewer."
+  idle_stop_seconds:
+    name: Encoder stop delay
+    description: Seconds after the last viewer before the encoder stops. Not used with Encode all the time.
+  reload_on_update:
+    name: Reload after an update
+    description: Loads the dashboard again when Home Assistant reports a new version.
+  reload_interval_minutes:
+    name: Reload interval
+    description: "Loads the dashboard again every this many minutes; 0 (default) never. Home Assistant restarts always reload it."
+  chromium_memory_mb:
+    name: Browser memory limit
+    description: "Memory in MB the browser may use before it is restarted (1024 by default). The restart takes a few seconds."
+  rtsp_path:
+    name: Stream path
+    description: "Path of the stream address rtsp://HOST:8564/PATH (dash by default). Letters, digits, - and _ only."
+  log_level:
+    name: Log level
+    description: "debug, info (default), warning or error. Tokens never appear in the log."
+network:
+  8566/tcp: Authenticated touch over HTTPS.
+  8564/tcp: Dashboard stream (RTSP, no login). Enter rtsp://HOST:PORT/dash as the stream address.
+  8565/tcp: Still picture and health over HTTP (no touch input).

@@ -1,0 +1,124 @@
+// The sign-in proxy of the app with stand-ins for Core and the Supervisor.
+
+import assert from "node:assert/strict";
+import http from "node:http";
+import net from "node:net";
+import test from "node:test";
+
+import { route, startCoreProxy } from "../src/coreproxy.js";
+import { createLog } from "../src/log.js";
+import { fetchBuffer } from "../src/selftest.js";
+
+// Answers every request with what it received; upgrades echo their bytes.
+async function standIn(name) {
+  const seen = [];
+  const upgraded = new Set();
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      seen.push({ method: req.method, url: req.url, headers: req.headers, body });
+      res.writeHead(200, { "Content-Type": "application/json", "X-From": name });
+      res.end(JSON.stringify({ from: name, url: req.url }));
+    });
+  });
+  server.on("upgrade", (req, socket) => {
+    seen.push({ upgrade: true, url: req.url, headers: req.headers });
+    upgraded.add(socket);
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+    socket.on("data", (chunk) => socket.write(`${name}:${chunk}`));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    seen,
+    close: () => new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+      for (const socket of upgraded) socket.destroy();
+    }),
+  };
+}
+
+async function setup(t) {
+  const core = await standIn("core");
+  const supervisor = await standIn("supervisor");
+  const proxy = await startCoreProxy({
+    coreUrl: core.url,
+    supervisorUrl: `${supervisor.url}/core`,
+    token: "supervisor-token",
+    log: createLog({ write: () => {} }),
+  });
+  t.after(async () => {
+    await proxy.close();
+    await core.close();
+    await supervisor.close();
+  });
+  return { core, supervisor, proxy };
+}
+
+test("routes: the frontend from Core, the API and the WebSocket through the Supervisor", () => {
+  const core = { prefix: "" };
+  const supervisor = { prefix: "/core" };
+  assert.deepEqual(route("/dash/view", "?kiosk", core, supervisor), [core, "/dash/view?kiosk", false]);
+  assert.deepEqual(route("/frontend_latest/app.js", "", core, supervisor), [core, "/frontend_latest/app.js", false]);
+  assert.deepEqual(route("/apis", "", core, supervisor), [core, "/apis", false]);
+  assert.deepEqual(route("/api/websocket", "", core, supervisor), [supervisor, "/core/websocket", true]);
+  assert.deepEqual(route("/api/camera_proxy/camera.door", "?token=x", core, supervisor), [supervisor, "/core/api/camera_proxy/camera.door?token=x", true]);
+  assert.deepEqual(route("/api", "", core, supervisor), [supervisor, "/core/api", true]);
+});
+
+test("pages come from Core without a token or forwarding header", async (t) => {
+  const { core, proxy } = await setup(t);
+  const answer = await fetchBuffer(`${proxy.origin}/dashboard-door/display?kiosk`, {});
+  assert.equal(answer.status, 200);
+  assert.equal(answer.headers["x-from"], "core");
+  const [request] = core.seen;
+  assert.equal(request.url, "/dashboard-door/display?kiosk");
+  assert.equal(request.headers.authorization, undefined);
+  assert.equal(request.headers["x-forwarded-for"], undefined);
+  assert.equal(request.headers.host, new URL(core.url).host);
+});
+
+test("API requests go to the Supervisor with its token, also when the page sends none", async (t) => {
+  const { supervisor, proxy } = await setup(t);
+  const image = await fetchBuffer(`${proxy.origin}/api/camera_proxy/camera.door?token=abc`);
+  assert.equal(image.headers["x-from"], "supervisor");
+  const posted = await fetchBuffer(`${proxy.origin}/api/services/light/turn_on`, { method: "POST", body: "{}" });
+  assert.equal(posted.status, 200);
+  assert.deepEqual(supervisor.seen.map((request) => [request.method, request.url, request.headers.authorization, request.body]), [
+    ["GET", "/core/api/camera_proxy/camera.door?token=abc", "Bearer supervisor-token", ""],
+    ["POST", "/core/api/services/light/turn_on", "Bearer supervisor-token", "{}"],
+  ]);
+});
+
+test("the WebSocket upgrade reaches the Supervisor's /core/websocket and passes bytes both ways", async (t) => {
+  const { supervisor, proxy } = await setup(t);
+  const port = Number(new URL(proxy.origin).port);
+  const socket = net.connect(port, "127.0.0.1");
+  const received = [];
+  socket.on("data", (chunk) => received.push(chunk.toString()));
+  socket.write("GET /api/websocket HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: a2V5\r\nSec-WebSocket-Version: 13\r\n\r\n");
+  for (let i = 0; i < 100 && !received.join("").includes("101"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  socket.write("hello");
+  for (let i = 0; i < 100 && !received.join("").includes("supervisor:hello"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  socket.destroy();
+  assert.match(received.join(""), /101 Switching Protocols[\s\S]*supervisor:hello/);
+  const [upgrade] = supervisor.seen;
+  assert.equal(upgrade.url, "/core/websocket");
+  assert.equal(upgrade.headers.authorization, "Bearer supervisor-token");
+  assert.equal(upgrade.headers.upgrade, "websocket");
+  assert.equal(upgrade.headers["sec-websocket-key"], "a2V5");
+});
+
+test("an unreachable upstream answers 502", async (t) => {
+  const proxy = await startCoreProxy({
+    coreUrl: "http://127.0.0.1:9",
+    supervisorUrl: "http://127.0.0.1:9/core",
+    token: "x",
+    log: createLog({ write: () => {} }),
+  });
+  t.after(proxy.close);
+  assert.equal((await fetchBuffer(`${proxy.origin}/`)).status, 502);
+  assert.equal((await fetchBuffer(`${proxy.origin}/api/states`)).status, 502);
+});

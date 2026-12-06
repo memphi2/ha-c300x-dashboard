@@ -1,0 +1,4 @@
+name: "C300X dashboard renderer CodeQL config"
+
+paths-ignore:
+  - "node_modules/**"

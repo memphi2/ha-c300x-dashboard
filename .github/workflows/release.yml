@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, for example v0.1.0"
+        required: true
+        type: string
+
+# Serialize publication for a tag, including manual reruns. Never cancel a publisher.
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  gate:
+    name: release gate
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
+      - name: The tag is main's commit and names the version of every file
+        id: check
+        run: |
+          set -euo pipefail
+          tag_sha="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          git fetch --no-tags origin main
+          test "$tag_sha" = "$(git rev-parse origin/main)" || { echo "::error::$RELEASE_TAG is not origin/main"; exit 1; }
+          version="${RELEASE_TAG#v}"
+          test "$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')" = "$version"
+          grep -qx "version: $version" config.yaml
+          grep -qx "## $version" CHANGELOG.md
+          test -s ".github/release-notes/v$version.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$tag_sha" >> "$GITHUB_OUTPUT"
+      - name: Validate passed on that commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.check.outputs.commit }}
+        run: |
+          conclusion="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow validate.yml --commit "$COMMIT" --branch main --event push --limit 1 --json conclusion --jq '.[0].conclusion')"
+          test "$conclusion" = success || { echo "::error::Validate on $COMMIT is '$conclusion'"; exit 1; }
+
+  publish:
+    name: GitHub release
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.gate.outputs.commit }}
+          persist-credentials: false
+      - name: Publish the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          prerelease=""
+          case "$VERSION" in *a*|*b*|*rc*) prerelease="--prerelease" ;; esac
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
+            --notes-file ".github/release-notes/v$VERSION.md" $prerelease

@@ -1,0 +1,83 @@
+name: C300X Dashboard Renderer
+version: 0.1.0
+slug: c300x_dashboard
+description: Shows a Home Assistant dashboard on the display of a BTicino Classe 300X door station
+url: https://github.com/memphi2/ha-c300x-dashboard
+arch:
+  - aarch64
+  - amd64
+stage: stable
+startup: application
+boot: auto
+init: true
+apparmor: true
+homeassistant_api: true
+map:
+  - addon_config:rw
+ports:
+  8566/tcp: 8566
+  8564/tcp: 8564
+  8565/tcp: 8565
+ports_description:
+  8566/tcp: Authenticated touch (HTTPS)
+  8564/tcp: Dashboard stream (RTSP, no login)
+  8565/tcp: Still picture and health (HTTP)
+webui: http://[HOST]:[PORT:8565]/still.png
+watchdog: http://[HOST]:[PORT:8565]/health
+options:
+  dashboards:
+    - /lovelace/0
+  theme: dark
+  hide_sidebar: true
+  hide_header: true
+  header_height: 56
+  width: 800
+  height: 480
+  zoom: 1
+  fps: 15
+  bitrate: 3000
+  vbv_buffer: 0
+  keyframe_interval: 0.5
+  x264_preset: medium
+  jpeg_quality: 92
+  still_format: png
+  still_quality: 90
+  touch_enabled: true
+  always_encode: false
+  idle_stop_seconds: 30
+  reload_on_update: true
+  reload_interval_minutes: 0
+  chromium_memory_mb: 1024
+  rtsp_path: dash
+  log_level: info
+schema:
+  dashboards:
+    - match(^/[^\s?#]*$)
+  ha_url: match(^https?://[^\s/?#]+(:\d+)?/?$)?
+  access_token: password?
+  theme: list(dark|light|configured)
+  url_query: match(^[^\s?#]{1,200}$)?
+  hide_sidebar: bool
+  hide_header: bool
+  header_height: int(0,200)
+  width: int(320,1920)
+  height: int(240,1080)
+  zoom: float(0.5,3)
+  fps: int(1,30)
+  bitrate: int(250,20000)
+  vbv_buffer: int(0,40000)
+  keyframe_interval: float(0.1,10)
+  x264_preset: list(ultrafast|superfast|veryfast|faster|fast|medium|slow)
+  jpeg_quality: int(30,100)
+  still_format: list(png|jpeg)
+  still_quality: int(30,100)
+  touch_enabled: bool
+  touch_station: match(^c300x-[0-9a-f]{12}$)?
+  touch_psk: password?
+  always_encode: bool
+  idle_stop_seconds: int(0,3600)
+  reload_on_update: bool
+  reload_interval_minutes: int(0,10080)
+  chromium_memory_mb: int(256,8192)
+  rtsp_path: match(^[A-Za-z0-9_-]{1,32}$)
+  log_level: list(debug|info|warning|error)

@@ -1,0 +1,37 @@
+name: Bug report
+description: The renderer does not show, stream or pass touches as expected.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Renderer version
+    validations:
+      required: true
+  - type: dropdown
+    id: runs
+    attributes:
+      label: How it runs
+      options:
+        - Home Assistant app
+        - Docker
+        - Node
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: health
+    attributes:
+      label: Answer of /health
+      render: json
+  - type: textarea
+    id: log
+    attributes:
+      label: Log at level debug
+      description: The log contains no tokens. Remove addresses you do not want to share.
+      render: text

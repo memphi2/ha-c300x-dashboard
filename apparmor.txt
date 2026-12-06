@@ -1,0 +1,57 @@
+abi <abi/3.0>,
+
+# C300X dashboard renderer. Supervisor replaces this profile name with the
+# installed app ID. No host-wide attachment and no complain-mode fallback.
+profile c300x_dashboard flags=(attach_disconnected,mediate_deleted) {
+  # Docker's init starts Node; Node starts Chromium (through Alpine's launcher
+  # script), ffmpeg and go2rtc. All children inherit this profile.
+  /dev/init rix,
+  /{usr/,}sbin/docker-init rix,
+  /{usr/,}bin/busybox rix,
+  /{usr/,}bin/sh rix,
+  /usr/bin/node rix,
+  /usr/bin/chromium rix,
+  /usr/bin/chromium-browser rix,
+  /usr/lib/chromium/** rix,
+  /usr/bin/ffmpeg rix,
+  /usr/bin/go2rtc rix,
+  signal (send,receive) peer=@{profile_name},
+  signal (receive) set=(term,int,kill,quit,hup,cont),
+  ptrace (read,trace) peer=@{profile_name},
+
+  # The image's own files: programs, libraries, fonts and settings are read
+  # only. Libraries and Chromium's own files are mapped.
+  /{,**} r,
+  /{usr/,}lib{,64}/** mr,
+  /usr/lib/chromium/** mr,
+  /app/** r,
+
+  # Writable: the work directory with the browser profile and the RTSP
+  # server's settings, and Chromium's shared memory. /data stays read-only.
+  /tmp/ rw,
+  /tmp/** rwlk,
+  owner /dev/shm/** rwlk,
+  /dev/null rw,
+  /dev/{random,urandom} r,
+  /dev/tty rw,
+  /proc/{self,thread-self,[0-9]*}/** rw,
+  /sys/** r,
+
+  # The ports for the station, the local RTSP server, Home Assistant and the
+  # Supervisor, and name resolution. No raw sockets.
+  network inet stream,
+  network inet6 stream,
+  network inet dgram,
+  network inet6 dgram,
+  network netlink raw,
+  unix,
+
+  # Node runs as root only to read the options and to start the children as
+  # the image's own user; it owns their work directory and ends them.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability kill,
+  capability setgid,
+  capability setuid,
+}

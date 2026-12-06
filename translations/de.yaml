@@ -1,0 +1,92 @@
+configuration:
+  dashboards:
+    name: Dashboards
+    description: "Pfade der Dashboard-Ansichten, wie sie im Browser nach dem Host stehen, zum Beispiel /lovelace/0 oder /dashboard-tuer/display. 1 bis 10 Einträge. Der erste wird beim Start gezeigt; bei mehreren zeigt ein seitliches Wischen auf dem Display den nächsten (Finger nach links) oder den vorigen (Finger nach rechts), nach dem letzten wieder den ersten."
+  ha_url:
+    name: Home-Assistant-Adresse
+    description: "In der App leer lassen: sie öffnet Home Assistant unter http://homeassistant:8123. Setzen, wenn Home Assistant HTTPS oder einen anderen Port nutzt (https://homeassistant:8123), oder außerhalb der App (http://192.0.2.10:8123). Ohne Pfad."
+  access_token:
+    name: Zugriffstoken
+    description: "In der App leer lassen: sie meldet sich über den Supervisor als dessen Home-Assistant-Benutzer an. Dieser Benutzer ist Administrator. Das langlebige Zugriffstoken (Profil, Sicherheit) eines Benutzers ohne Administratorrechte zeigt das Dashboard stattdessen als dieser Benutzer, vor allem bei Touch-Eingabe in einem Netz, dem du nicht ganz vertraust. Außerhalb der App erforderlich."
+  theme:
+    name: Design
+    description: "dark oder light nutzt das Standarddesign von Home Assistant in diesem Modus; configured das Design des angemeldeten Benutzers. Geändert wird nur der Browser dieses Renderers."
+  url_query:
+    name: Adresszusatz
+    description: "Optionaler Text, der nach einem ? an die Dashboard-Adresse angehängt wird, zum Beispiel kiosk für eine Kiosk-Karte. Ohne das führende ?."
+  hide_sidebar:
+    name: Seitenleiste ausblenden
+    description: Blendet die Seitenleiste von Home Assistant im Browser dieses Renderers aus.
+  hide_header:
+    name: Kopfzeile ausblenden
+    description: "Schneidet die obere Leiste von Home Assistant aus dem Bild. Der Browser wird um die Kopfzeilenhöhe höher, damit das Bild seine Größe behält und Berührungen dort ankommen, wo sie zu sehen sind."
+  header_height:
+    name: Kopfzeilenhöhe
+    description: "Höhe der oberen Leiste von Home Assistant in Pixeln (Standard 56). Nur mit „Kopfzeile ausblenden“."
+  width:
+    name: Bildbreite
+    description: Breite von Stream und Standbild in Pixeln. Das Display der Classe 300X nutzt 800.
+  height:
+    name: Bildhöhe
+    description: Höhe von Stream und Standbild in Pixeln. Das Display der Classe 300X nutzt 480.
+  zoom:
+    name: Zoom
+    description: "Skalierung des Dashboards: 1 ist 100 %. Über 1 zeigt größere Karten und weniger vom Dashboard."
+  fps:
+    name: Bildrate
+    description: Bilder pro Sekunde im Stream (Standard 15). Mehr kostet mehr Rechenzeit auf dem Host.
+  bitrate:
+    name: Bitrate
+    description: Bitrate des Streams in kbit/s (Standard 3000).
+  vbv_buffer:
+    name: Ratenpuffer
+    description: "Ratenpuffer des Encoders (VBV) in kbit; 0 nutzt die Bitrate. Ein kleiner Puffer hält die Rate gleichmäßig, zeigt aber nach großen Änderungen Artefakte."
+  keyframe_interval:
+    name: Keyframe-Abstand
+    description: "Sekunden zwischen Keyframes (Standard 0,5). Ein Player, der neu einsteigt oder ein Paket verliert, zeigt spätestens nach dieser Zeit wieder ein sauberes Bild."
+  x264_preset:
+    name: Encoder-Voreinstellung
+    description: "x264-Geschwindigkeit gegen Qualität. medium (Standard) liefert das sauberste Bild; schnellere Stufen sparen Rechenzeit, zeigen aber beim Scrollen Artefakte."
+  jpeg_quality:
+    name: Aufnahmequalität
+    description: "JPEG-Qualität der Bilder, die der Browser an den Encoder gibt (Standard 92). Weniger spart Rechenzeit und zeigt mehr Blöcke."
+  still_format:
+    name: Standbildformat
+    description: "Format des Standbilds unter /still: png (scharf, Standard) oder jpeg (kleiner). /still.png und /still.jpg liefern immer ihr Format."
+  still_quality:
+    name: Standbildqualität
+    description: JPEG-Qualität des Standbilds. Für PNG ohne Wirkung.
+  touch_station:
+    name: Monitor-ID
+    description: Wird beim Speichern von Seite 0 automatisch gesetzt.
+  touch_psk:
+    name: Touch-Zugang
+    description: Wird von Home Assistant verwaltet. Keine manuelle Eingabe erforderlich.
+  touch_enabled:
+    name: Touch-Eingabe
+    description: "Gibt Berührungen des Displays an das Dashboard weiter. Nur über HTTPS mit Stationsschlüssel. Aus: der HTTPS-Port bleibt geschlossen."
+  always_encode:
+    name: Dauerhaft kodieren
+    description: "Ein: der Encoder läuft ständig; ein Zuschauer bekommt das erste Bild nach etwa 0,4 s statt 0,8 s (gemessen auf einem PC), bei dauerhafter Rechenlast. Aus: der Encoder startet mit dem ersten Zuschauer."
+  idle_stop_seconds:
+    name: Encoder-Stoppverzögerung
+    description: Sekunden nach dem letzten Zuschauer, bis der Encoder stoppt. Ohne Wirkung bei „Dauerhaft kodieren“.
+  reload_on_update:
+    name: Nach Update neu laden
+    description: Lädt das Dashboard neu, wenn Home Assistant eine neue Version meldet.
+  reload_interval_minutes:
+    name: Neuladeintervall
+    description: "Lädt das Dashboard alle so viele Minuten neu; 0 (Standard) nie. Nach einem Neustart von Home Assistant wird immer neu geladen."
+  chromium_memory_mb:
+    name: Speichergrenze des Browsers
+    description: "Speicher in MB, den der Browser nutzen darf, bevor er neu gestartet wird (Standard 1024). Der Neustart dauert einige Sekunden."
+  rtsp_path:
+    name: Stream-Pfad
+    description: "Pfad der Stream-Adresse rtsp://HOST:8564/PFAD (Standard dash). Nur Buchstaben, Ziffern, - und _."
+  log_level:
+    name: Protokollstufe
+    description: "debug, info (Standard), warning oder error. Tokens erscheinen nie im Protokoll."
+network:
+  8566/tcp: Authentifizierte Touch-Eingabe über HTTPS.
+  8564/tcp: Dashboard-Stream (RTSP, ohne Anmeldung). Als Stream-Adresse rtsp://HOST:PORT/dash eintragen.
+  8565/tcp: Standbild und Zustand über HTTP (keine Touch-Eingabe).

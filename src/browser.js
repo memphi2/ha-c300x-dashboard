@@ -1,0 +1,559 @@
+// The headless browser with the dashboard: starts Chromium, signs the page
+// in, keeps it loaded and current, and offers pictures and touch input.
+
+import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
+
+import { Cdp } from "./cdp.js";
+import { leftDashboard } from "./dashboard.js";
+import { classifySwipe, controlExpression, heading, nextIndex, showExpression } from "./gesture.js";
+import { Supervised } from "./supervise.js";
+import { treeMemoryMb } from "./procstat.js";
+import { ownedDir, removeDir } from "./workdir.js";
+
+const WATCH_MS = 5000;
+const LOAD_WATCH_MS = 500;
+const MEMORY_WATCH_MS = 30000;
+const STILL_CACHE_MS = 300;
+const RETRY_MIN_MS = 2000;
+const RETRY_MAX_MS = 30000;
+const LOGIN_RETRY_MS = 60000;
+const SILENT_PROBES_BEFORE_RESTART = 3;
+const FAR_FUTURE_MS = 4102444800000;
+// A page that leaves the dashboard again within this time is brought back
+// with the growing retry wait instead of at once.
+const RETURN_CALM_MS = 30000;
+
+export function chromiumArgs(config, { profileDir, noSandbox }) {
+  const args = [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    `--user-data-dir=${profileDir}`,
+    `--window-size=${config.cssWidth},${config.cssHeight}`,
+    "--hide-scrollbars",
+    "--mute-audio",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--disable-extensions",
+    "--disable-sync",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-default-apps",
+    "--disable-breakpad",
+    // OverscrollHistoryNavigation: a horizontal swipe on the display would
+    // go back or forward in the page history, away from the dashboard.
+    "--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,OverscrollHistoryNavigation",
+    "--autoplay-policy=no-user-gesture-required",
+    // Memory: one renderer, a small disk cache and a capped JavaScript heap.
+    "--renderer-process-limit=1",
+    "--disk-cache-size=33554432",
+    `--js-flags=--max-old-space-size=${Math.floor(config.chromium_memory_mb / 2)}`,
+  ];
+  if (noSandbox) args.push("--no-sandbox", "--no-zygote");
+  // Core often has a certificate for another name or its own.
+  if (config.baseUrl.startsWith("https:")) args.push("--ignore-certificate-errors");
+  args.push("about:blank");
+  return args;
+}
+
+// Runs before the page's own scripts on every load of the Home Assistant
+// origin: the sign-in, the theme and the sidebar setting of this browser.
+export function pageScript(config) {
+  const origin = new URL(config.baseUrl).origin;
+  const settings = {
+    origin,
+    tokens: {
+      access_token: config.authMode === "supervisor" ? config.supervisorToken : config.access_token,
+      token_type: "Bearer",
+      expires_in: 1800,
+      // The frontend keeps tokens only for its own address.
+      hassUrl: origin,
+      clientId: `${origin}/`,
+      expires: FAR_FUTURE_MS,
+      refresh_token: "",
+    },
+    theme: config.theme === "configured" ? null : { theme: "default", dark: config.theme === "dark" },
+    hideSidebar: config.hide_sidebar,
+  };
+  return `(() => {
+  const s = ${JSON.stringify(settings)};
+  if (location.origin !== s.origin) return;
+  try {
+    localStorage.setItem("hassTokens", JSON.stringify(s.tokens));
+    if (s.theme) localStorage.setItem("selectedTheme", JSON.stringify(s.theme));
+    if (s.hideSidebar) localStorage.setItem("dockedSidebar", JSON.stringify("always_hidden"));
+  } catch (error) {}
+})();`;
+}
+
+const PROBE = `(() => {
+  const ha = document.querySelector("home-assistant");
+  const hass = ha && ha.hass;
+  return {
+    protocol: location.protocol,
+    path: location.pathname,
+    ha: !!ha,
+    connected: hass ? !!hass.connected : null,
+    version: hass && hass.config ? hass.config.version || null : null,
+    frontend: window.frontendVersion || null,
+  };
+})()`;
+
+export class Browser extends EventEmitter {
+  constructor({ config, log, executable, profileDir, noSandbox, spawnOptions = {}, identity = {} }) {
+    super();
+    this.config = config;
+    this.log = log;
+    this.profileDir = profileDir;
+    this.cdp = null;
+    this.session = null;
+    this.state = "starting";
+    this.detail = "";
+    this.casting = false;
+    this.wantCast = false;
+    this.onFrame = null;
+    this.stills = {};
+    this.touchQueue = Promise.resolve();
+    // The gesture the finger is in, while it can still be a swipe between
+    // dashboards.
+    this.gesture = null;
+    this.retryMs = RETRY_MIN_MS;
+    this.timers = new Set();
+    this.mainFrameId = null;
+    this.returns = { count: 0, last: null };
+    this.returnedAt = -Infinity;
+    // The dashboard shown, as index into the option dashboards.
+    this.current = 0;
+    this.resetPage();
+    this.process = new Supervised({
+      name: "Chromium",
+      log,
+      spawn: () => {
+        ownedDir(profileDir, identity, { fresh: true });
+        const child = spawn(executable, chromiumArgs(config, { profileDir, noSandbox }), {
+          ...spawnOptions,
+          stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
+        });
+        child.stderr.on("data", (chunk) => {
+          for (const line of chunk.toString("utf8").split("\n")) {
+            if (line.trim()) log.debug("Chromium", line.trim());
+          }
+        });
+        return child;
+      },
+    });
+    this.process.on("up", (child) => this.connect(child));
+    this.process.on("down", () => this.disconnect());
+  }
+
+  get pageUrl() {
+    return this.config.pageUrls[this.current];
+  }
+
+  get dashboard() {
+    return this.config.dashboards[this.current];
+  }
+
+  resetPage() {
+    this.loadedAt = 0;
+    this.loadedVersion = null;
+    this.wasDisconnected = false;
+    this.silentProbes = 0;
+    this.loginLogged = false;
+  }
+
+  start() {
+    this.process.start();
+    this.memoryTimer = setInterval(() => this.checkMemory(), MEMORY_WATCH_MS);
+  }
+
+  async stop() {
+    clearInterval(this.memoryTimer);
+    this.clearTimers();
+    await this.process.stop();
+    try {
+      removeDir(this.profileDir);
+    } catch (error) {
+      this.log.debug("Browser", `profile not removed (${error.message})`);
+    }
+  }
+
+  later(fn, ms) {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      fn();
+    }, ms);
+    this.timers.add(timer);
+  }
+
+  clearTimers() {
+    for (const timer of this.timers) clearTimeout(timer);
+    this.timers.clear();
+  }
+
+  setState(state, detail = "") {
+    if (state === this.state && detail === this.detail) return;
+    this.state = state;
+    this.detail = detail;
+    this.emit("state", state);
+  }
+
+  send(method, params) {
+    if (!this.cdp || !this.session) return Promise.reject(new Error(`${method}: no page`));
+    return this.cdp.send(method, params, this.session);
+  }
+
+  async connect(child) {
+    const cdp = new Cdp(child.stdio[3], child.stdio[4]);
+    this.cdp = cdp;
+    cdp.on("Page.screencastFrame", (params, session) => {
+      if (session !== this.session) return;
+      const ack = () => cdp.send("Page.screencastFrameAck", { sessionId: params.sessionId }, session).catch(() => {});
+      if (this.onFrame && this.casting) this.onFrame(Buffer.from(params.data, "base64"), ack);
+      else ack();
+    });
+    cdp.on("Inspector.targetCrashed", (_params, session) => {
+      if (session === this.session) this.process.restart("the page crashed");
+    });
+    cdp.on("Page.frameNavigated", ({ frame }, session) => {
+      if (session !== this.session || !frame || frame.parentId) return;
+      this.mainFrameId = frame.id;
+      this.navigated(frame.url);
+    });
+    cdp.on("Page.navigatedWithinDocument", ({ frameId, url }, session) => {
+      if (session === this.session && frameId === this.mainFrameId) this.navigated(url);
+    });
+    try {
+      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+      const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+      if (this.cdp !== cdp) return;
+      this.session = sessionId;
+      // The main frame has the target's id.
+      this.mainFrameId = targetId;
+      await this.send("Page.enable");
+      await this.send("Inspector.enable");
+      await this.send("Emulation.setDeviceMetricsOverride", {
+        width: this.config.cssWidth,
+        height: this.config.cssHeight,
+        deviceScaleFactor: this.config.zoom,
+        mobile: false,
+      });
+      if (this.config.touch_enabled) {
+        await this.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      }
+      await this.send("Page.addScriptToEvaluateOnNewDocument", { source: pageScript(this.config) });
+      this.log.info("Browser", "Chromium is running");
+      await this.navigate();
+    } catch (error) {
+      if (this.cdp === cdp) this.process.restart(`setup failed: ${error.message}`);
+    }
+  }
+
+  disconnect() {
+    this.clearTimers();
+    if (this.cdp) this.cdp.close();
+    this.cdp = null;
+    this.session = null;
+    this.casting = false;
+    this.setState("starting");
+    this.emit("gone");
+  }
+
+  async navigate(detail = "") {
+    this.resetPage();
+    this.setState("loading", detail);
+    let failure;
+    try {
+      const result = await this.send("Page.navigate", { url: this.pageUrl });
+      failure = result.errorText || "";
+    } catch (error) {
+      failure = error.message;
+    }
+    if (failure) {
+      this.retryLater(`cannot open the dashboard (${failure})`);
+      return;
+    }
+    if (this.wantCast) await this.applyCast();
+    this.later(() => this.watch(), LOAD_WATCH_MS);
+  }
+
+  // The main frame went somewhere: a shown dashboard that is left for a page
+  // that is none of the dashboards is opened again. While loading, the page
+  // watch decides.
+  navigated(url) {
+    if (this.state !== "ready") return;
+    const where = leftDashboard(url, this.config);
+    if (!where) return;
+    const now = Date.now();
+    const again = now - this.returnedAt < RETURN_CALM_MS;
+    this.returnedAt = now;
+    this.returns = { count: this.returns.count + 1, last: where };
+    if (again) {
+      this.retryLater(`the page keeps leaving the dashboard (${where})`);
+      return;
+    }
+    this.log.warning("Browser", `the page left the dashboard for ${where}; it is opened again`);
+    this.clearTimers();
+    this.navigate(`left the dashboard for ${where}`);
+  }
+
+  retryLater(reason, wait = this.retryMs) {
+    this.setState("error", reason);
+    this.log.warning("Browser", `${reason}; next try in ${Math.round(wait / 1000)} s`);
+    this.retryMs = Math.min(this.retryMs * 2, RETRY_MAX_MS);
+    this.clearTimers();
+    this.later(() => this.navigate(), wait);
+  }
+
+  async reload(reason) {
+    this.log.info("Browser", `dashboard is loaded again (${reason})`);
+    this.clearTimers();
+    await this.navigate();
+  }
+
+  // Looks at the page and decides whether it is fine, loading, or has to be
+  // opened again.
+  async watch() {
+    let probe;
+    try {
+      const result = await this.send("Runtime.evaluate", { expression: PROBE, returnByValue: true });
+      probe = result.result.value;
+    } catch (error) {
+      if (!this.session) return;
+      this.silentProbes += 1;
+      if (this.silentProbes >= SILENT_PROBES_BEFORE_RESTART) {
+        this.process.restart(`the page does not answer: ${error.message}`);
+        return;
+      }
+      this.later(() => this.watch(), WATCH_MS);
+      return;
+    }
+    this.silentProbes = 0;
+    const now = Date.now();
+    const config = this.config;
+
+    if (probe.protocol === "chrome-error:") {
+      this.retryLater("the dashboard address cannot be reached");
+      return;
+    }
+    if (probe.path.startsWith("/auth/")) {
+      if (!this.loginLogged) {
+        this.loginLogged = true;
+        this.log.error("Browser", config.authMode === "supervisor"
+          ? "Home Assistant asks for a login; set the options ha_url and access_token"
+          : "Home Assistant refused the access token; check the option access_token");
+      }
+      this.setState("login", "Home Assistant asks for a login");
+      this.clearTimers();
+      this.later(() => this.navigate(), LOGIN_RETRY_MS);
+      return;
+    }
+
+    if (probe.ha && probe.connected !== true) {
+      // Still starting, or Home Assistant is away. The page reconnects by
+      // itself; it is loaded again once the connection is back.
+      if (this.state === "ready") {
+        this.wasDisconnected = true;
+        this.setState("loading", "no connection to Home Assistant");
+        this.log.warning("Browser", "connection to Home Assistant lost");
+      }
+      this.later(() => this.watch(), this.wasDisconnected ? WATCH_MS : LOAD_WATCH_MS);
+      return;
+    }
+    if (this.wasDisconnected) {
+      await this.reload("Home Assistant is back");
+      return;
+    }
+    if (this.state !== "ready") {
+      this.loadedAt = now;
+      this.loadedVersion = probe.version;
+      this.retryMs = RETRY_MIN_MS;
+      this.setState("ready");
+      this.log.info("Browser", probe.ha
+        ? `dashboard ${this.dashboard} is shown (Home Assistant ${probe.version ?? "?"})`
+        : "page is shown");
+      // A screencast asked for during the navigation is refused by Chromium
+      // ("Not attached to an active page"); the loaded page takes it.
+      if (this.wantCast) await this.applyCast();
+      // Only the dashboard in the history, for the same reason not earlier:
+      // back leads nowhere else.
+      await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));
+    } else if (config.reload_on_update && probe.version && this.loadedVersion && probe.version !== this.loadedVersion) {
+      await this.reload(`Home Assistant ${probe.version}`);
+      return;
+    } else if (config.reload_interval_minutes && now - this.loadedAt >= config.reload_interval_minutes * 60000) {
+      await this.reload("reload interval");
+      return;
+    }
+    this.later(() => this.watch(), WATCH_MS);
+  }
+
+  checkMemory() {
+    const pid = this.process.child?.pid;
+    if (!pid) return;
+    const used = treeMemoryMb(pid);
+    this.memoryMb = used;
+    if (used > this.config.chromium_memory_mb) {
+      this.process.restart(`uses ${Math.round(used)} MB, limit ${this.config.chromium_memory_mb} MB`);
+    }
+  }
+
+  async applyCast() {
+    try {
+      if (this.wantCast) {
+        await this.send("Page.startScreencast", {
+          format: "jpeg",
+          quality: this.config.jpeg_quality,
+          maxWidth: this.config.captureWidth,
+          maxHeight: this.config.captureHeight,
+          everyNthFrame: 1,
+        });
+        this.casting = true;
+      } else if (this.casting) {
+        this.casting = false;
+        await this.send("Page.stopScreencast");
+      }
+    } catch (error) {
+      this.log.debug("Browser", `screencast: ${error.message}`);
+    }
+  }
+
+  // Pictures for the encoder: onFrame(jpeg, ack) until stopCast().
+  startCast(onFrame) {
+    this.onFrame = onFrame;
+    this.wantCast = true;
+    return this.applyCast();
+  }
+
+  stopCast() {
+    this.wantCast = false;
+    return this.applyCast();
+  }
+
+  // The current picture without the header, also while nothing is encoded.
+  still(format) {
+    const cached = this.stills[format];
+    const now = Date.now();
+    if (cached?.pending) return cached.pending;
+    if (cached?.image && now - cached.at < STILL_CACHE_MS) return Promise.resolve(cached.image);
+    const config = this.config;
+    const pending = this.send("Page.captureScreenshot", {
+      format,
+      ...(format === "jpeg" ? { quality: config.still_quality } : {}),
+      clip: {
+        x: 0,
+        y: config.cropTop / config.zoom,
+        width: config.width / config.zoom,
+        height: config.height / config.zoom,
+        scale: 1,
+      },
+      optimizeForSpeed: true,
+    }).then(
+      (result) => {
+        const image = Buffer.from(result.data, "base64");
+        this.stills[format] = { image, at: Date.now() };
+        return image;
+      },
+      (error) => {
+        // While the browser restarts the display still gets the last picture.
+        this.stills[format] = { image: cached?.image, at: 0 };
+        if (cached?.image) return cached.image;
+        throw error;
+      },
+    );
+    this.stills[format] = { image: cached?.image, at: cached?.at ?? 0, pending };
+    return pending;
+  }
+
+  touch(steps) {
+    this.touchQueue = this.touchQueue.then(async () => {
+      for (const step of steps) {
+        if (step.wait) await new Promise((resolve) => setTimeout(resolve, step.wait));
+        if (await this.forPage(step)) await this.dispatch(step.type, step);
+      }
+    }).catch((error) => this.log.debug("Touch", `not delivered (${error.message})`));
+    return this.touchQueue;
+  }
+
+  dispatch(type, point) {
+    return this.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x: point.x, y: point.y }],
+    });
+  }
+
+  // Whether the page gets this touch. With one dashboard it gets all. With
+  // more, a gesture that goes clearly sideways and did not start on a control
+  // that is dragged sideways is taken from the page (touchCancel) once that
+  // shows; at its end it switches the dashboard if it was a swipe. Taps,
+  // holds, vertical scrolls and drags on such controls reach the page as
+  // they come.
+  async forPage(step) {
+    if (this.config.pageUrls.length < 2) return true;
+    const now = Date.now();
+    if (step.type === "touchStart") {
+      this.gesture = { start: step, at: now, maxDy: 0, mode: "open", control: this.controlAt(step) };
+      return true;
+    }
+    const gesture = this.gesture;
+    if (!gesture) return true;
+    gesture.maxDy = Math.max(gesture.maxDy, Math.abs(step.y - gesture.start.y));
+    if (step.type === "touchEnd") {
+      this.gesture = null;
+      if (gesture.mode !== "swipe") return true;
+      const direction = classifySwipe({ start: gesture.start, end: step, maxDy: gesture.maxDy, ms: now - gesture.at }, this.config.zoom);
+      if (direction) await this.switchDashboard(direction);
+      else this.log.debug("Touch", "sideways gesture too short, too slow or not straight: the dashboard stays");
+      return false;
+    }
+    if (gesture.mode !== "open") return gesture.mode === "page";
+    const way = heading(gesture.start, step, this.config.zoom);
+    if (way === null) return true;
+    if (way === "sideways") {
+      const control = await gesture.control;
+      if (!control) {
+        gesture.mode = "swipe";
+        await this.dispatch("touchCancel");
+        return false;
+      }
+      this.log.debug("Touch", `sideways on ${control}: given to the page`);
+    }
+    gesture.mode = "page";
+    return true;
+  }
+
+  // Asked before the page gets the touch, answered while the finger moves.
+  controlAt(point) {
+    return this.send("Runtime.evaluate", { expression: controlExpression(point), returnByValue: true }).then(
+      (result) => (result.exceptionDetails ? "an unknown element" : result.result.value),
+      () => "an unknown element",
+    );
+  }
+
+  // Shows the next or the previous dashboard, after the last the first.
+  // Within Home Assistant's frontend the page switches like its own links do,
+  // without loading again; otherwise the dashboard is opened. The stream
+  // goes on either way.
+  async switchDashboard(direction) {
+    const count = this.config.pageUrls.length;
+    this.current = nextIndex(this.current, direction, count);
+    this.log.info("Touch", `swipe: dashboard ${this.current + 1} of ${count}, ${this.dashboard}`);
+    if (this.state === "ready") {
+      let shown = false;
+      try {
+        const result = await this.send("Runtime.evaluate", { expression: showExpression(this.pageUrl), returnByValue: true });
+        shown = !result.exceptionDetails && result.result.value === true;
+      } catch (error) {
+        this.log.debug("Touch", `switch in the page failed (${error.message})`);
+      }
+      if (shown) {
+        await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));
+        return;
+      }
+    }
+    this.clearTimers();
+    await this.navigate(`switched to ${this.dashboard}`);
+  }
+}

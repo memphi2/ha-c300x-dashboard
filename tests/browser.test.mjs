@@ -1,0 +1,162 @@
+// The browser stays on the dashboard: no history navigation by gesture, and
+// a page that leaves the dashboard is opened again.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Browser, chromiumArgs } from "../src/browser.js";
+import { dashboardPrefix, leftDashboard, shortUrl } from "../src/dashboard.js";
+import { createLog } from "../src/log.js";
+import { pageAddress, parseOptions } from "../src/options.js";
+
+const options = (extra = {}) => parseOptions({ ha_url: "http://ha:8123", access_token: "t".repeat(40), ...extra }).config;
+
+test("Chromium gets no history navigation by overscroll", () => {
+  const args = chromiumArgs(options(), { profileDir: "/var/tmp/p", noSandbox: false });
+  const features = args.filter((arg) => arg.startsWith("--disable-features="));
+  assert.equal(features.length, 1, "one list: a second --disable-features would replace the first");
+  assert.ok(features[0].slice("--disable-features=".length).split(",").includes("OverscrollHistoryNavigation"));
+});
+
+test("the dashboard is its first path part with every view below it", () => {
+  assert.equal(dashboardPrefix("/lovelace/0"), "/lovelace");
+  assert.equal(dashboardPrefix("/dashboard-door/display"), "/dashboard-door");
+  assert.equal(dashboardPrefix("/"), "");
+});
+
+test("views of the dashboard, sign-in and error pages are not leaving it", () => {
+  const config = options({ dashboards: ["/dashboard-door/display"], url_query: "kiosk" });
+  for (const url of [
+    config.pageUrls[0],
+    "http://ha:8123/dashboard-door/display",
+    "http://ha:8123/dashboard-door/1?kiosk",
+    "http://ha:8123/dashboard-door",
+    "http://ha:8123/dashboard-door/display#x",
+    "http://ha:8123/auth/authorize?response_type=code",
+    "chrome-error://chromewebdata/",
+  ]) {
+    assert.equal(leftDashboard(url, config), null, url);
+  }
+});
+
+test("about:blank, another site and another panel are leaving the dashboard", () => {
+  const config = options({ dashboards: ["/dashboard-door/display"] });
+  assert.equal(leftDashboard("about:blank", config), "about:blank");
+  assert.equal(leftDashboard("https://example.org/x?secret=1", config), "https://example.org/x");
+  assert.equal(leftDashboard("http://ha:8124/dashboard-door/display", config), "http://ha:8124/dashboard-door/display");
+  assert.equal(leftDashboard("http://ha:8123/config/integrations", config), "http://ha:8123/config/integrations");
+  assert.equal(leftDashboard("http://ha:8123/dashboard-doors/display", config), "http://ha:8123/dashboard-doors/display");
+  assert.equal(leftDashboard("http://ha:8123/lovelace/0", config), "http://ha:8123/lovelace/0");
+});
+
+test("with several dashboards, each of them and its views are not leaving; anything else is", () => {
+  const config = options({ dashboards: ["/dashboard-door/display", "/lovelace/0", "/dashboard-garden/1"], url_query: "kiosk" });
+  for (const url of [
+    ...config.pageUrls,
+    "http://ha:8123/dashboard-door/2",
+    "http://ha:8123/lovelace/energy?kiosk",
+    "http://ha:8123/lovelace",
+    "http://ha:8123/dashboard-garden/0",
+  ]) {
+    assert.equal(leftDashboard(url, config), null, url);
+  }
+  for (const url of [
+    "http://ha:8123/dashboard-other/0",
+    "http://ha:8123/config/integrations",
+    "http://ha:8124/lovelace/0",
+    "about:blank",
+  ]) {
+    assert.equal(leftDashboard(url, config), shortUrl(url), url);
+  }
+  // The path / leaves every path of the origin to the page, as before.
+  const root = options({ dashboards: ["/lovelace/0", "/"] });
+  assert.equal(leftDashboard("http://ha:8123/config/integrations", root), null);
+  assert.equal(leftDashboard("https://example.org/", root), "https://example.org/");
+});
+
+test("the dashboard on the sign-in proxy's address is checked against that address", () => {
+  const base = options();
+  const config = { ...base, ...pageAddress(base, "http://127.0.0.1:40000") };
+  assert.equal(leftDashboard("http://127.0.0.1:40000/lovelace/2", config), null);
+  assert.equal(leftDashboard("http://ha:8123/lovelace/0", config), "http://ha:8123/lovelace/0");
+});
+
+function standIn(extra = {}) {
+  const lines = [];
+  const browser = new Browser({
+    config: options(extra),
+    log: createLog({ level: "debug", write: (line) => lines.push(line) }),
+    executable: "/nonexistent",
+    profileDir: "/var/tmp/renderer-browser-test-unused",
+  });
+  const navigations = [];
+  const retries = [];
+  browser.navigate = (detail) => {
+    navigations.push(detail);
+    browser.setState("loading", detail);
+  };
+  browser.retryLater = (reason) => {
+    retries.push(reason);
+    browser.setState("error", reason);
+  };
+  return { browser, lines, navigations, retries };
+}
+
+test("a shown dashboard that is left is opened again and counted", () => {
+  const { browser, lines, navigations } = standIn();
+  browser.setState("ready");
+  browser.navigated("http://ha:8123/lovelace/1");
+  assert.deepEqual(navigations, []);
+  browser.navigated("about:blank");
+  assert.deepEqual(navigations, ["left the dashboard for about:blank"]);
+  assert.equal(browser.state, "loading");
+  assert.deepEqual(browser.returns, { count: 1, last: "about:blank" });
+  assert.match(lines.join(""), /WARNING Browser: the page left the dashboard for about:blank/);
+});
+
+test("while the dashboard loads, navigations are left to the page watch", () => {
+  const { browser, navigations } = standIn();
+  for (const state of ["starting", "loading", "login", "error"]) {
+    browser.setState(state);
+    browser.navigated("about:blank");
+  }
+  assert.deepEqual(navigations, []);
+  assert.equal(browser.returns.count, 0);
+});
+
+test("a page that keeps leaving is opened again with the growing retry wait", () => {
+  const { browser, navigations, retries } = standIn();
+  browser.setState("ready");
+  browser.navigated("about:blank");
+  browser.setState("ready");
+  browser.navigated("https://example.org/");
+  assert.equal(navigations.length, 1);
+  assert.deepEqual(retries, ["the page keeps leaving the dashboard (https://example.org/)"]);
+  assert.equal(browser.returns.count, 2);
+});
+
+test("the first dashboard is opened at the start and again after the page left the dashboards", async () => {
+  const config = options({ dashboards: ["/dashboard-door/display", "/lovelace/0"] });
+  const browser = new Browser({
+    config,
+    log: createLog({ level: "error", write: () => {} }),
+    executable: "/nonexistent",
+    profileDir: "/var/tmp/renderer-browser-test-unused",
+  });
+  const opened = [];
+  browser.send = async (method, params) => {
+    if (method === "Page.navigate") opened.push(params.url);
+    return {};
+  };
+  browser.later = () => {};
+  assert.equal(browser.current, 0);
+  assert.equal(browser.dashboard, "/dashboard-door/display");
+  await browser.navigate();
+  browser.current = 1;
+  browser.setState("ready");
+  browser.navigated("http://ha:8123/dashboard-door/display");
+  assert.deepEqual(opened, ["http://ha:8123/dashboard-door/display"]);
+  browser.navigated("about:blank");
+  await Promise.resolve();
+  assert.deepEqual(opened, ["http://ha:8123/dashboard-door/display", "http://ha:8123/lovelace/0"]);
+});

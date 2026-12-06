@@ -1,0 +1,18 @@
+C300X Dashboard Renderer
+Copyright 2026 memphi2 and the C300X Dashboard Renderer contributors
+
+This project is an independent community project. It is not affiliated with,
+endorsed by, sponsored by, or certified by BTicino S.p.A., Legrand, Home
+Assistant, Nabu Casa, or other referenced projects.
+
+BTicino, Classe 300X, Home Assistant, Chromium, FFmpeg, x264, go2rtc and other
+referenced names are trademarks or names of their respective owners. They are
+used only for compatibility, attribution, and descriptive reference.
+
+The user's local build installs Alpine Linux packages under their own
+licenses: Chromium (BSD-3-Clause and others), FFmpeg with x264 (GPL-2.0-or-
+later), go2rtc (MIT), Node.js (MIT) and fonts. This repository contains none
+of their code.
+
+This repository must not contain firmware, vendor documentation, device
+backups, or local secrets such as access tokens.
