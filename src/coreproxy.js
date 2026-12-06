@@ -1,15 +1,9 @@
-// Sign-in with the app's own Supervisor token. Core does not know that token,
-// and the Supervisor's Core proxy serves only /api and the WebSocket, not the
-// frontend; the frontend also keeps tokens only for its own address. This
-// local proxy gives the page one address that serves both: the frontend files
-// from Core, and /api and the WebSocket through the Supervisor, which checks
-// the token and passes the requests on as its own Home Assistant user.
+// The frontend needs a single origin. Serve its files from Core and route
+// API and WebSocket requests via the app's Supervisor socket (legacy: TCP token).
 
 import http from "node:http";
 import { lstat, realpath } from "node:fs/promises";
 import https from "node:https";
-import net from "node:net";
-import tls from "node:tls";
 
 const HOP_HEADERS = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer"];
 
@@ -42,7 +36,7 @@ function forwardHeaders(headers, upstream, token) {
   return out;
 }
 
-export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token, log, port = 0 }) {
+export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token, log, port = 0, deadlineMs = 15000 }) {
   const core = target(coreUrl);
   const supervisor = target(socketPath ? "http://supervisor/core" : supervisorUrl);
   if (socketPath !== undefined) {
@@ -55,28 +49,57 @@ export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token
   }
   const upgraded = new Set();
 
-  const server = http.createServer((req, res) => {
+  function outgoing(req, upgrade = false) {
     const url = new URL(req.url || "/", "http://proxy");
     const [upstream, path, signed] = route(url.pathname, url.search, core, supervisor);
-    const request = (upstream.secure ? https : http).request({
+    const headers = forwardHeaders(req.headers, upstream, signed && !upstream.socketPath && token);
+    if (upgrade) {
+      headers.connection = "Upgrade";
+      headers.upgrade = req.headers.upgrade;
+    }
+    return (upstream.secure ? https : http).request({
       hostname: upstream.hostname,
       port: upstream.port,
       socketPath: upstream.socketPath,
       method: req.method,
       path,
-      headers: forwardHeaders(req.headers, upstream, signed && !upstream.socketPath && token),
+      headers,
       // Core often has a certificate for another name or its own.
       rejectUnauthorized: false,
-    }, (answer) => {
+    });
+  }
+
+  const server = http.createServer((req, res) => {
+    const request = outgoing(req);
+    const fail = (status) => {
+      clearTimeout(timer);
+      if (res.destroyed || res.writableEnded) return;
+      if (res.headersSent) res.destroy();
+      else { res.writeHead(status, { "Content-Length": 0 }); res.end(); }
+    };
+    const timer = setTimeout(() => { fail(504); request.destroy(); }, deadlineMs);
+    res.on("close", () => {
+      clearTimeout(timer);
+      if (!res.writableFinished) request.destroy();
+    });
+    request.on("response", (answer) => {
       const headers = { ...answer.headers };
       for (const name of HOP_HEADERS) delete headers[name];
-      res.writeHead(answer.statusCode || 502, headers);
+      const start = () => {
+        if (!res.headersSent && !res.destroyed) res.writeHead(answer.statusCode || 502, headers);
+      };
+      answer.once("data", () => {
+        start();
+        if (/^(text\/event-stream|multipart\/x-mixed-replace)(;|$)/i.test(headers["content-type"] || "")) clearTimeout(timer);
+      });
+      answer.once("end", () => { clearTimeout(timer); start(); });
+      answer.once("aborted", () => fail(502));
+      answer.once("error", () => fail(502));
       answer.pipe(res);
     });
     request.on("error", (error) => {
-      log.debug("Proxy", `${req.method} ${url.pathname}: ${error.message}`);
-      if (!res.headersSent) res.writeHead(502, { "Content-Type": "text/plain" });
-      res.end();
+      log.debug("Proxy", `${req.method}: ${error.code || "upstream error"}`);
+      fail(502);
     });
     req.pipe(request);
   });
@@ -85,32 +108,36 @@ export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token
   server.on("upgrade", (req, socket, head) => {
     socket.on("error", () => {});
     upgraded.add(socket);
-    socket.on("close", () => upgraded.delete(socket));
-    const url = new URL(req.url || "/", "http://proxy");
-    const [upstream, path, signed] = route(url.pathname, url.search, core, supervisor);
-    const options = upstream.socketPath ? { path: upstream.socketPath } : { host: upstream.hostname, port: upstream.port };
-    const remote = upstream.secure
-      ? tls.connect({ ...options, servername: upstream.hostname, rejectUnauthorized: false })
-      : net.connect(options);
-    remote.on("error", (error) => {
-      log.debug("Proxy", `WebSocket ${url.pathname}: ${error.message}`);
-      socket.destroy();
+    const request = outgoing(req, true);
+    const timer = setTimeout(() => { request.destroy(); socket.destroy(); }, deadlineMs);
+    socket.on("close", () => {
+      clearTimeout(timer);
+      upgraded.delete(socket);
+      request.destroy();
     });
-    remote.once(upstream.secure ? "secureConnect" : "connect", () => {
-      const headers = forwardHeaders(req.headers, upstream, signed && !upstream.socketPath && token);
-      headers.connection = "Upgrade";
-      headers.upgrade = req.headers.upgrade || "websocket";
-      const lines = [`${req.method} ${path} HTTP/1.1`];
-      for (const [name, value] of Object.entries(headers)) {
-        for (const one of Array.isArray(value) ? value : [value]) lines.push(`${name}: ${one}`);
+    request.on("error", () => socket.destroy());
+    request.on("response", (answer) => {
+      clearTimeout(timer);
+      socket.end(`HTTP/1.1 ${answer.statusCode} ${http.STATUS_CODES[answer.statusCode] || ""}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      answer.destroy();
+    });
+    request.on("upgrade", (answer, remote, initial) => {
+      clearTimeout(timer);
+      if (socket.destroyed) { remote.destroy(); return; }
+      remote.on("error", () => socket.destroy());
+      socket.on("close", () => remote.destroy());
+      remote.on("close", () => socket.destroy());
+      const lines = [`HTTP/1.1 ${answer.statusCode} Switching Protocols`];
+      for (let i = 0; i < answer.rawHeaders.length; i += 2) {
+        lines.push(`${answer.rawHeaders[i]}: ${answer.rawHeaders[i + 1]}`);
       }
-      remote.write(`${lines.join("\r\n")}\r\n\r\n`);
+      socket.write(`${lines.join("\r\n")}\r\n\r\n`);
+      if (initial.length) socket.write(initial);
       if (head?.length) remote.write(head);
       remote.pipe(socket);
       socket.pipe(remote);
     });
-    socket.on("close", () => remote.destroy());
-    remote.on("close", () => socket.destroy());
+    request.end();
   });
   server.on("clientError", (_error, socket) => socket.destroy());
 

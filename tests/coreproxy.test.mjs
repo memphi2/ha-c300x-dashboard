@@ -28,6 +28,10 @@ async function standIn(name, socketPath) {
   server.on("upgrade", (req, socket) => {
     seen.push({ upgrade: true, url: req.url, headers: req.headers });
     upgraded.add(socket);
+    if (req.headers["sec-websocket-protocol"] === "denied") {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
     socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
     socket.on("data", (chunk) => socket.write(`${name}:${chunk}`));
   });
@@ -146,8 +150,9 @@ test("per-app socket carries REST and WS without bearer; refusals and disconnect
   const opts = { coreUrl: tcp.url, supervisorUrl: tcp.url + "/core", socketPath, token: "legacy", log: createLog({}) };
   const proxy = await startCoreProxy(opts);
   t.after(async () => { await proxy.close(); await unix.close(); await tcp.close(); await rm(dir, { recursive: true, force: true }); });
-  const reply = await fetchBuffer(proxy.origin + "/api/states", { headers: { authorization: "Bearer client" } });
-  assert.equal(reply.headers["x-from"], "unix");
+  const reply = await fetch(proxy.origin + "/api/states", { headers: { authorization: "Bearer client" } });
+  assert.equal(reply.headers.get("x-from"), "unix");
+  await reply.text();
   assert.equal(unix.seen[0].headers.authorization, undefined);
   assert.equal((await fetchBuffer(proxy.origin + "/api/denied")).status, 403);
   await new Promise((resolve, reject) => {
@@ -158,6 +163,12 @@ test("per-app socket carries REST and WS without bearer; refusals and disconnect
   assert.deepEqual(unix.seen.map(r => [r.url, r.headers.authorization]), [
     ["/core/api/states", undefined], ["/core/api/denied", undefined], ["/core/websocket", undefined],
   ]);
+  await new Promise((resolve, reject) => {
+    const request = http.get(proxy.origin + "/api/websocket", { headers: {
+      Upgrade: "websocket", Connection: "Upgrade", "Sec-WebSocket-Protocol": "denied",
+    } }, res => { res.resume(); resolve(res.statusCode); });
+    request.on("error", reject);
+  }).then(status => assert.equal(status, 403));
   await symlink(socketPath, dir + "/other");
   await assert.rejects(startCoreProxy({ ...opts, socketPath: dir + "/other" }));
   await rm(socketPath);
