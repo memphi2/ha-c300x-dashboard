@@ -12,6 +12,7 @@ boot: auto
 init: true
 apparmor: true
 homeassistant_api: true
+supervisor_api_tcp: false
 map:
   - addon_config:rw
 ports:

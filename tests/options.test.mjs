@@ -56,6 +56,7 @@ test("config.yaml publishes the image's own ports with the health check on the H
   assert.deepEqual(Object.keys(config.ports_description).sort(), ports);
   assert.equal(config.watchdog, `http://[HOST]:[PORT:${SPEC.http_port.default}]/health`);
   assert.equal(config.homeassistant_api, true);
+  assert.equal(config.supervisor_api_tcp, false);
   assert.deepEqual(config.arch, ["aarch64", "amd64"]);
 });
 
