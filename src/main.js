@@ -86,6 +86,7 @@ async function main(argv) {
     process.exit(2);
   }
   const config = parsed.config;
+  for (const warning of parsed.warnings) bootLog.warning("Options", warning);
   if (args.includes("--check-config")) {
     bootLog.info("Options", "valid");
     removeDir(base);

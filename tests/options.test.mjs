@@ -142,6 +142,19 @@ test("environment variables are read, the options file wins, text is converted",
   }
 });
 
+test("only malformed touch_psk degrades to view-only; other invalid options still fail", () => {
+  const parse = raw => parseOptions(raw, { supervisorToken: "supervisor" });
+  for (const psk of [false, 42, {}, ["a".repeat(64)], "a".repeat(63), "A".repeat(64), "a".repeat(65)]) {
+    const result = parse({ touch_psk: psk });
+    assert.equal(result.config?.touch_psk, "");
+    assert.match(result.warnings.join(" "), /touch_psk.*view-only.*Page 0/i);
+    for (const invalid of [{ touch_station: "bad" }, { access_token: "bad" }, { width: 801 }, { touch_enabled: "bad" }]) {
+      assert.equal(parse({ touch_psk: psk, ...invalid }).config, undefined);
+    }
+  }
+  assert.equal(parse({ touch_psk: "a".repeat(64) }).config.touch_psk, "a".repeat(64));
+});
+
 test("the header crop, the browser size, the key frame distance and the rate buffer follow the options", () => {
   const base = { ha_url: "http://ha:8123", access_token: TOKEN };
   const plain = parseOptions(base).config;

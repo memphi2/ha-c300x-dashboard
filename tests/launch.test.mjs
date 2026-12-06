@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
+import net from "node:net";
 import path from "node:path";
 import test from "node:test";
 
@@ -44,4 +45,23 @@ test("image entrypoint strips both Supervisor credentials from every renderer ch
     await waitFor(() => existsSync(file), { timeoutMs: 2000, what: tool });
     assert.equal(readFileSync(file, "utf8"), "", tool);
   }
+});
+
+test("malformed touch credential leaves media running without a gesture or proof listener", async t => {
+  const secret = "not-a-valid-secret-do-not-log";
+  const { config, output, dir } = await launch(t, { touch_station: "c300x-000000000001", touch_psk: secret });
+  const base = `http://127.0.0.1:${config.http_port}`;
+  const health = await (await fetch(base + "/health")).json();
+  assert.equal(health.touch_state, "setup_required");
+  assert.equal(health.encoding, true);
+  await waitFor(() => existsSync(path.join(dir, "go2rtc.env")), { timeoutMs: 2000, what: "go2rtc startup" });
+  const socket = net.connect(config.touch_https_port, "127.0.0.1");
+  t.after(() => socket.destroy());
+  await assert.rejects(once(socket, "connect"), { code: "ECONNREFUSED" });
+  for (const type of ["down", "pair_check"]) {
+    const res = await fetch(base + "/touch", { method: "POST", body: JSON.stringify({ type }) });
+    assert.equal(res.status, 404);
+  }
+  assert.match(output(), /view-only.*Page 0/i);
+  assert.ok(!output().includes(secret));
 });

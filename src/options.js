@@ -136,6 +136,7 @@ export function readOptions({ file, env = process.env } = {}) {
 
 export function parseOptions(raw, { supervisorToken = "", supervisorSocket } = {}) {
   const errors = [];
+  const warnings = [];
   const options = {};
   for (const key of Object.keys(raw)) {
     if (!(key in SPEC)) errors.push(`Option ${key}: unknown option`);
@@ -144,6 +145,11 @@ export function parseOptions(raw, { supervisorToken = "", supervisorSocket } = {
     const value = raw[key];
     if (value === undefined || value === null || (spec.optional && value === "")) {
       options[key] = spec.optional ? "" : structuredClone(spec.default);
+      continue;
+    }
+    if (key === "touch_psk" && (typeof value !== "string" || !spec.pattern.test(value))) {
+      options[key] = "";
+      warnings.push("Invalid touch_psk. View-only: save Page 0 again in Home Assistant to configure encrypted touch.");
       continue;
     }
     const converted = convert(key, spec, value, errors);
@@ -164,7 +170,7 @@ export function parseOptions(raw, { supervisorToken = "", supervisorSocket } = {
     errors.push("Option access_token: needed when the renderer does not run as a Home Assistant app");
   }
   if (errors.length) return { errors };
-  return { config: { ...derive(options, supervisorSocket ? "" : supervisorToken), supervisorSocket } };
+  return { config: { ...derive(options, supervisorSocket ? "" : supervisorToken), supervisorSocket }, warnings };
 }
 
 // The addresses the browser opens, one for each dashboard in the order of the
