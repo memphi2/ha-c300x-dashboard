@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- Signs in through the local Supervisor socket when available.
+- The RTSP port accepts viewers, not publishers. An idle connection no longer
+  holds up a renderer restart.
+- A mistyped touch credential leaves the stream and still picture available.
+  Save Page 0 again to enable encrypted touch.
+
 ## 0.1.0
 
 - Shows a Home Assistant dashboard on the display of a

@@ -55,12 +55,11 @@ dashboard it showed before again.
 
 ## Sign-in
 
-Without an **Access token** the app signs in through the Supervisor with its
-own token: the dashboard is shown as the Supervisor's Home Assistant user, and
-nothing needs to be set up. Home Assistant's frontend cannot use that token by
-itself, so the app opens the dashboard through a small proxy of its own that
-serves the frontend from Home Assistant and passes the API and the WebSocket
-through the Supervisor.
+Leave **Access token** empty to show the dashboard as the Supervisor's
+Home Assistant user. Nothing needs to be copied. The renderer connects
+through Supervisor's private local socket. On older installations without
+that socket it uses the app's Supervisor token instead; Chromium does not
+receive that token.
 
 The Supervisor's user is an administrator. Anyone at the configured monitor
 can operate the dashboard with that user's rights.

@@ -37,8 +37,8 @@ What follows from that:
 - Sign in as a user with only the rights the dashboard needs. In the app,
   sign-in through the Supervisor uses the Supervisor's own Home Assistant
   user, which is an administrator; an access token of a non-admin user limits
-  what the browser can do. The token stays in the renderer's browser and is
-  never written to the log.
+  what the browser can do. A user-supplied access token signs that browser in.
+  The Supervisor credential is not passed to Chromium. Neither token is logged.
 - The browser runs without Chromium's sandbox (containers offer it no user
   namespaces); it is confined by the container, the app's AppArmor profile and
   an unprivileged user. It opens only the configured Home Assistant address.
