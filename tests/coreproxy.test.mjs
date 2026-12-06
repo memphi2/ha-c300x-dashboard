@@ -48,12 +48,14 @@ async function standIn(name, socketPath) {
   };
 }
 
-async function setup(t) {
+async function setup(t, useSocket = false) {
+  const dir = useSocket && await mkdtemp("/var/tmp/render-ws-");
+  const socketPath = dir ? dir + "/supervisor.sock" : undefined;
   const core = await standIn("core");
-  const supervisor = await standIn("supervisor");
+  const supervisor = await standIn("supervisor", socketPath);
   const proxy = await startCoreProxy({
     coreUrl: core.url,
-    supervisorUrl: `${supervisor.url}/core`,
+    supervisorUrl: `${supervisor.url || core.url}/core`, socketPath,
     token: "supervisor-token",
     log: createLog({ write: () => {} }),
   });
@@ -61,6 +63,7 @@ async function setup(t) {
     await proxy.close();
     await core.close();
     await supervisor.close();
+    if (dir) await rm(dir, { recursive: true, force: true });
   });
   return { core, supervisor, proxy };
 }
@@ -101,7 +104,7 @@ test("API requests go to the Supervisor with its token, also when the page sends
 });
 
 test("the WebSocket upgrade reaches the Supervisor's /core/websocket and passes bytes both ways", async (t) => {
-  const { supervisor, proxy } = await setup(t);
+  const { supervisor, proxy } = await setup(t, true);
   const port = Number(new URL(proxy.origin).port);
   const socket = net.connect(port, "127.0.0.1");
   const received = [];
@@ -114,7 +117,7 @@ test("the WebSocket upgrade reaches the Supervisor's /core/websocket and passes 
   assert.match(received.join(""), /101 Switching Protocols[\s\S]*supervisor:hello/);
   const [upgrade] = supervisor.seen;
   assert.equal(upgrade.url, "/core/websocket");
-  assert.equal(upgrade.headers.authorization, "Bearer supervisor-token");
+  assert.equal(upgrade.headers.authorization, undefined);
   assert.equal(upgrade.headers.upgrade, "websocket");
   assert.equal(upgrade.headers["sec-websocket-key"], "a2V5");
 });

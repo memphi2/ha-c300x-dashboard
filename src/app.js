@@ -65,8 +65,9 @@ export async function startRenderer({ config: given, log, executables, workDir, 
   let config = given;
   let coreProxy = null;
   if (config.authMode === "supervisor") {
-    coreProxy = await startCoreProxy({ coreUrl: config.coreUrl, supervisorUrl, socketPath: config.supervisorSocket, token: config.supervisorToken, log });
-    config = { ...config, ...pageAddress(config, coreProxy.origin) };
+    coreProxy = await startCoreProxy({ coreUrl: config.coreUrl, supervisorUrl, socketPath: config.supervisorSocket, token: config.legacySupervisorToken, log });
+    // The browser sees a local bootstrap value, not the credential used upstream.
+    config = { ...config, ...pageAddress(config, coreProxy.origin), legacySupervisorToken: undefined, supervisorToken: coreProxy.browserToken };
   }
   const apiPort = await freePort();
   const innerRtspPort = await freePort();

@@ -193,7 +193,7 @@ export function derive(options, supervisorToken = "") {
   return {
     ...pageAddress(options, coreUrl),
     ...options,
-    supervisorToken,
+    legacySupervisorToken: supervisorToken,
     // Without a token of its own the page signs in through the Supervisor,
     // behind a local proxy (coreproxy.js) whose address the page then has.
     authMode: options.access_token ? "token" : "supervisor",

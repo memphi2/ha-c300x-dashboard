@@ -4,6 +4,8 @@
 import http from "node:http";
 import { lstat, realpath } from "node:fs/promises";
 import https from "node:https";
+import { randomBytes } from "node:crypto";
+import { relayLegacyAuth } from "./supervisor-ws-auth.js";
 
 const HOP_HEADERS = ["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer"];
 
@@ -48,12 +50,17 @@ export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token
     throw new Error("Supervisor TCP requires an app token");
   }
   const upgraded = new Set();
+  const browserToken = socketPath ? "socket" : randomBytes(32).toString("base64url");
 
   function outgoing(req, upgrade = false) {
     const url = new URL(req.url || "/", "http://proxy");
     const [upstream, path, signed] = route(url.pathname, url.search, core, supervisor);
     const headers = forwardHeaders(req.headers, upstream, signed && !upstream.socketPath && token);
     if (upgrade) {
+      if (url.pathname === "/api/websocket") {
+        delete headers.authorization; // Legacy WS authenticates in-band, never via this header.
+        if (!upstream.socketPath) delete headers["sec-websocket-extensions"];
+      }
       headers.connection = "Upgrade";
       headers.upgrade = req.headers.upgrade;
     }
@@ -133,9 +140,13 @@ export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token
       }
       socket.write(`${lines.join("\r\n")}\r\n\r\n`);
       if (initial.length) socket.write(initial);
-      if (head?.length) remote.write(head);
       remote.pipe(socket);
-      socket.pipe(remote);
+      if (!socketPath && new URL(req.url, "http://proxy").pathname === "/api/websocket") {
+        relayLegacyAuth(socket, remote, head, browserToken, token);
+      } else {
+        if (head.length) remote.write(head);
+        socket.pipe(remote);
+      }
     });
     request.end();
   });
@@ -148,6 +159,7 @@ export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token
       const origin = `http://127.0.0.1:${server.address().port}`;
       resolve({
         origin,
+        browserToken,
         close: () => new Promise((done) => {
           server.close(() => done());
           server.closeAllConnections();

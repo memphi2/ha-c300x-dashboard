@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import test from "node:test";
@@ -14,15 +15,19 @@ async function setup(t, handler, upgrade, deadlineMs = 120) {
     peer.once("close", () => peers.delete(peer));
   });
   if (upgrade) server.on("upgrade", upgrade);
-  server.listen(0, "127.0.0.1");
+  const dir = upgrade && await mkdtemp("/var/tmp/render-ws-lifetime-");
+  const socketPath = dir ? dir + "/supervisor.sock" : undefined;
+  if (dir) server.listen(socketPath);
+  else server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const url = "http://127.0.0.1:" + server.address().port;
-  const proxy = await startCoreProxy({ coreUrl: url, supervisorUrl: url + "/core",
+  const url = dir ? "http://127.0.0.1:9" : "http://127.0.0.1:" + server.address().port;
+  const proxy = await startCoreProxy({ coreUrl: url, supervisorUrl: url + "/core", socketPath,
     token: "fixture", log: { debug() {} }, deadlineMs });
   t.after(async () => {
     for (const peer of peers) peer.destroy();
     await proxy.close();
     await new Promise(resolve => server.close(resolve));
+    if (dir) await rm(dir, { recursive: true, force: true });
   });
   return proxy.origin;
 }
