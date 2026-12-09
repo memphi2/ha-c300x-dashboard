@@ -84,7 +84,8 @@ such a token when:
 - the dashboard links to other dashboards or to settings,
 - a camera card stays empty (the Supervisor passes no endless MJPEG streams),
 - Home Assistant serves HTTPS or another port: then also set **Home Assistant
-  address**, for example `https://homeassistant:8123`.
+  address**. For HTTPS, use the hostname on a certificate the renderer can
+  verify. Untrusted or mismatched certificates are not accepted.
 
 The token stays in the renderer's own browser and never appears in the log.
 

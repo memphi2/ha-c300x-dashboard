@@ -1,8 +1,10 @@
 // The sign-in proxy of the app with stand-ins for Core and the Supervisor.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
-import { mkdtemp, rm, symlink } from "node:fs/promises";
+import https from "node:https";
+import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import net from "node:net";
 import test from "node:test";
 
@@ -67,6 +69,31 @@ async function setup(t, useSocket = false) {
   });
   return { core, supervisor, proxy };
 }
+
+test("the proxy rejects an untrusted HTTPS upstream before sending an HTTP request", async (t) => {
+  const dir = await mkdtemp("/var/tmp/render-tls-");
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cert = dir + "/cert.pem";
+  const key = dir + "/key.pem";
+  execFileSync("openssl", [
+    "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+    "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert,
+  ], { stdio: "ignore" });
+  let requests = 0;
+  const core = https.createServer({ cert: await readFile(cert), key: await readFile(key) }, (_req, res) => {
+    requests++;
+    res.end("OK");
+  });
+  await new Promise((resolve) => core.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => core.close(resolve)));
+  const url = `https://127.0.0.1:${core.address().port}`;
+  const proxy = await startCoreProxy({ coreUrl: url, supervisorUrl: url, token: "fixture-token", log: createLog({}) });
+  t.after(() => proxy.close());
+  for (const route of ["/lovelace/0", "/api/config"]) {
+    assert.equal((await fetchBuffer(proxy.origin + route)).status, 502);
+  }
+  assert.equal(requests, 0);
+});
 
 test("routes: the frontend from Core, the API and the WebSocket through the Supervisor", () => {
   const core = { prefix: "" };

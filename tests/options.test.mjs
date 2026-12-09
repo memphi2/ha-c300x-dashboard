@@ -73,7 +73,8 @@ test("socket-only Supervisor sign-in has an AppArmor write rule for the socket a
 test("config.yaml, the package and the app changelog carry one version", () => {
   const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(config.version, pkg.version);
-  assert.match(readFileSync(path.join(APP, "CHANGELOG.md"), "utf8"), new RegExp(`^## ${config.version.replace(/\./g, "\\.")}$`, "m"));
+  const changes = readFileSync(path.join(APP, "CHANGELOG.md"), "utf8");
+  assert.ok(changes.split(/\r?\n/).includes(`## ${config.version}`));
 });
 
 for (const [language, translation] of Object.entries(translations)) {

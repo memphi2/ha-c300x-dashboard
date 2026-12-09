@@ -4,6 +4,7 @@
 
 - On the Energy or History panel, swipe down from the top edge of the monitor
   to return to the last dashboard view without reloading it.
+- HTTPS connections to Home Assistant verify its certificate and hostname.
 
 ## 0.1.2
 

@@ -52,8 +52,6 @@ export function chromiumArgs(config, { profileDir, noSandbox }) {
     `--js-flags=--max-old-space-size=${Math.floor(config.chromium_memory_mb / 2)}`,
   ];
   if (noSandbox) args.push("--no-sandbox", "--no-zygote");
-  // Core often has a certificate for another name or its own.
-  if (config.baseUrl.startsWith("https:")) args.push("--ignore-certificate-errors");
   args.push("about:blank");
   return args;
 }

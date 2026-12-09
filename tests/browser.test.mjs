@@ -18,6 +18,11 @@ test("Chromium gets no history navigation by overscroll", () => {
   assert.ok(features[0].slice("--disable-features=".length).split(",").includes("OverscrollHistoryNavigation"));
 });
 
+test("Chromium keeps certificate validation enabled for HTTPS dashboards", () => {
+  const args = chromiumArgs(options({ ha_url: "https://ha.example.test" }), { profileDir: "/var/tmp/p", noSandbox: false });
+  assert.ok(!args.some((arg) => arg.startsWith("--ignore-certificate-errors")));
+});
+
 test("the dashboard is its first path part with every view below it", () => {
   assert.equal(dashboardPrefix("/lovelace/0"), "/lovelace");
   assert.equal(dashboardPrefix("/dashboard-door/display"), "/dashboard-door");

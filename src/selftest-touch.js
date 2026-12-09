@@ -7,7 +7,9 @@ export function testStation(port) {
   return { options, post: (body, credentials = options, route = "/touch") => new Promise((resolve, reject) => {
     const req = https.request({ host: "127.0.0.1", port, path: route, method: "POST", agent: false,
       minVersion: "TLSv1.2", maxVersion: "TLSv1.2", ciphers: "PSK-AES128-GCM-SHA256",
-      rejectUnauthorized: false, // No X.509 peer: authentication uses only the negotiated PSK.
+      // This loopback client accepts only the certificate-free PSK handshake.
+      checkServerIdentity: (_hostname, cert) => Object.keys(cert).length
+        ? new Error("The touch self-test expects a PSK-only peer") : undefined,
       pskCallback: () => ({ identity: credentials.touch_station, psk: Buffer.from(credentials.touch_psk, "hex") }),
       headers: { "Content-Type": "application/json" } },
     (res) => { res.resume(); res.once("end", () => resolve(res.statusCode)); });

@@ -71,8 +71,6 @@ export async function startCoreProxy({ coreUrl, supervisorUrl, socketPath, token
       method: req.method,
       path,
       headers,
-      // Core often has a certificate for another name or its own.
-      rejectUnauthorized: false,
     });
   }
 
