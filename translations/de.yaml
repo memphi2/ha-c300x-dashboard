@@ -62,6 +62,9 @@ configuration:
   touch_psk:
     name: Touch-Zugang
     description: Wird von Home Assistant verwaltet. Keine manuelle Eingabe erforderlich.
+  media_psk:
+    name: Medienzugang
+    description: Wird von Home Assistant für das verschlüsselte Dashboardbild verwaltet.
   touch_enabled:
     name: Touch-Eingabe
     description: "Für Touch die Bildgröße 800×480 wählen. Bei anderen Größen wird das Dashboard nur angezeigt. Touch nutzt HTTPS und den Stationsschlüssel."
@@ -88,5 +91,6 @@ configuration:
     description: "debug, info (Standard), warning oder error. Tokens erscheinen nie im Protokoll."
 network:
   8566/tcp: Authentifizierte Touch-Eingabe über HTTPS.
-  8564/tcp: Dashboard-Stream (RTSP, ohne Anmeldung). Als Stream-Adresse rtsp://HOST:PORT/dash eintragen.
-  8565/tcp: Standbild und Zustand über HTTP (keine Touch-Eingabe).
+  8567/tcp: Authentifiziertes Standbild über HTTPS.
+  8564/tcp: Dashboard-Stream (gekoppelt über RTSPS).
+  8565/tcp: Status über HTTP; Standbilder nur vor der Medienkopplung.

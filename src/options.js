@@ -39,6 +39,8 @@ export const SPEC = {
   touch_station: { type: "str", optional: true, pattern: /^c300x-[0-9a-f]{12}$/, hint: "station ID set by Home Assistant" },
   touch_psk: { type: "str", optional: true, secret: true, pattern: /^[0-9a-f]{64}$/, hint: "touch credential set by Home Assistant" },
   touch_https_port: { type: "int", default: 8566, min: 1024, max: 65535, app: false },
+  media_psk: { type: "str", optional: true, secret: true, pattern: /^[0-9a-f]{64}$/, hint: "media credential set by Home Assistant" },
+  still_https_port: { type: "int", default: 8567, min: 1024, max: 65535, app: false },
   always_encode: { type: "bool", default: false },
   idle_stop_seconds: { type: "int", default: 30, min: 0, max: 3600 },
   reload_on_update: { type: "bool", default: true },
@@ -159,6 +161,9 @@ export function parseOptions(raw, { supervisorToken = "", supervisorSocket } = {
   }
   if (errors.length) return { errors };
 
+  if (options.media_psk && (!options.touch_station || options.touch_psk === options.media_psk)) {
+    errors.push("Encrypted media needs a station identity and a separate media credential");
+  }
   if (options.width % 2 || options.height % 2) {
     errors.push("Options width and height: H.264 needs even numbers");
   }
@@ -211,6 +216,6 @@ export function derive(options, supervisorToken = "") {
     cssHeight: Math.round((options.height + cropTop) / zoom),
     gop,
     vbvBuffer: options.vbv_buffer || options.bitrate,
-    secrets: [options.access_token, options.touch_psk, supervisorToken].filter(Boolean),
+    secrets: [options.access_token, options.touch_psk, options.media_psk, supervisorToken].filter(Boolean),
   };
 }

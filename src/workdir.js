@@ -24,5 +24,6 @@ export function childEnv(env = process.env, home) {
   delete out.SUPERVISOR_TOKEN;
   delete out.RENDERER_ACCESS_TOKEN;
   delete out.RENDERER_TOUCH_PSK;
+  delete out.RENDERER_MEDIA_PSK;
   return out;
 }

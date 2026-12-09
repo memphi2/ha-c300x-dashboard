@@ -40,7 +40,7 @@ integration, install a station agent, or change the doorbell card in HA.
    then the live dashboard. The small back button at the bottom left leaves
    the page. Turning Page 0 off restores the other configured display pages.
 
-**Touch is enabled by default.** Enable Page 0 in the BTicino integration and save. Home Assistant configures encrypted touch using the existing station credential; no SSH or certificate files are needed. See [secure touch](docs/secure-touch.md).
+**Touch is enabled by default.** Enable Page 0 in the BTicino integration and save its detected addresses. With the matching agent, HA pairs encrypted touch, live video (RTSPS) and the still picture (HTTPS). Touch and pictures use separate keys; no manual key entry, SSH or certificate files are needed. See [monitor pairing](docs/secure-touch.md).
 Anyone who
 can reach the picture ports can still see the dashboard. The default Supervisor
 sign-in has administrator rights. Use a dedicated non-admin HA user for touch,

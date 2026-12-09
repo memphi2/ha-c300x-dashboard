@@ -51,7 +51,7 @@ test("config.yaml offers every app option with the table's type, limits and defa
 test("config.yaml publishes the image's own ports with the health check on the HTTP port", () => {
   const rtsp = `${SPEC.rtsp_port.default}/tcp`;
   const httpPort = `${SPEC.http_port.default}/tcp`;
-  const ports = [rtsp, httpPort, `${SPEC.touch_https_port.default}/tcp`].sort();
+  const ports = [rtsp, httpPort, `${SPEC.touch_https_port.default}/tcp`, `${SPEC.still_https_port.default}/tcp`].sort();
   assert.deepEqual(Object.keys(config.ports).sort(), ports);
   assert.deepEqual(Object.keys(config.ports_description).sort(), ports);
   assert.equal(config.watchdog, `http://[HOST]:[PORT:${SPEC.http_port.default}]/health`);

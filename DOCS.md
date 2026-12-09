@@ -91,7 +91,11 @@ The token stays in the renderer's own browser and never appears in the log.
 
 ## Security
 
-Anyone who can reach the media ports can see the dashboard. Touch is separate and enabled by default, but only the configured station can operate it. Follow [Secure touch](docs/secure-touch.md). HTTP cannot operate the dashboard.
+Before pairing, anyone who can reach the media ports can see the dashboard.
+With a matching integration and station agent, saving the detected RTSPS and HTTPS
+addresses pairs the live video and still image. Only the paired monitor can open
+them; **Open Web UI** no longer shows a plaintext picture. The HTTP health check
+continues to work. Touch uses a different key. Follow [Secure touch](docs/secure-touch.md).
 
 - Use the app only on a trusted local network; never forward the ports to the
   internet.
@@ -124,8 +128,9 @@ Every option has a description in the app's **Configuration** tab. In short:
 | Browser memory limit | 1024 MiB | Restarts Chromium when its process tree exceeds this amount of resident anonymous memory. |
 | Stream path, Log level | `dash`, `info` | |
 
-The image uses ports 8564 (RTSP), 8565 (pictures) and 8566 (touch); change the host ports in the
-app's **Network** section and use them in the three addresses.
+The image uses ports 8564 (RTSPS when paired, otherwise RTSP), 8565 (health;
+also pictures before pairing), 8566 (HTTPS touch) and 8567 (paired HTTPS
+pictures). Change the host ports in **Network**, then save Page 0 again.
 
 ## What runs
 

@@ -49,7 +49,7 @@ LABEL io.hass.type="app" \
       org.opencontainers.image.source="https://github.com/memphi2/ha-c300x-dashboard" \
       org.opencontainers.image.licenses="Apache-2.0"
 
-EXPOSE 8564/tcp 8565/tcp 8566/tcp
+EXPOSE 8564/tcp 8565/tcp 8566/tcp 8567/tcp
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
     CMD wget -q -O /dev/null "http://127.0.0.1:${RENDERER_HTTP_PORT:-8565}/health" || exit 1
 CMD ["node", "/app/src/main.js"]

@@ -34,7 +34,7 @@ async function launch(t, options = {}) {
   const config = {
     ha_url: "http://127.0.0.1:9", access_token: "fixture-token-for-offline-tests",
     http_port: await freePort(), rtsp_port: await freePort(), touch_https_port: await freePort(),
-    always_encode: true, ...options,
+    still_https_port: await freePort(), always_encode: true, ...options,
   };
   const file = path.join(dir, "options.json");
   writeFileSync(file, JSON.stringify(config), { mode: 0o600 });
@@ -76,6 +76,15 @@ test("resizing an already paired monitor disables only touch and restoring its s
       }
     });
   }
+});
+
+test("paired media keeps HTTP health but serves no plaintext picture", async t => {
+  const { config } = await launch(t, { touch_station: "c300x-000000000001", media_psk: "b".repeat(64) });
+  const base = `http://127.0.0.1:${config.http_port}`;
+  for (const path of ["/still", "/still.jpg", "/still.jpeg", "/still.png?refresh=1"]) {
+    assert.equal((await fetch(base + path)).status, 404);
+  }
+  assert.equal(typeof (await (await fetch(base + "/health")).json()).ok, "boolean");
 });
 
 test("malformed touch credential leaves media running without a gesture or proof listener", async t => {

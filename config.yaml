@@ -14,13 +14,15 @@ apparmor: true
 homeassistant_api: true
 supervisor_api_tcp: false
 ports:
+  8567/tcp: 8567
   8566/tcp: 8566
   8564/tcp: 8564
   8565/tcp: 8565
 ports_description:
+  8567/tcp: Paired dashboard still picture (HTTPS)
   8566/tcp: Authenticated touch (HTTPS)
-  8564/tcp: Dashboard stream (RTSP, no login)
-  8565/tcp: Still picture and health (HTTP)
+  8564/tcp: Dashboard stream (RTSPS when paired)
+  8565/tcp: Health and unpaired still picture (HTTP)
 webui: http://[HOST]:[PORT:8565]/still.png
 watchdog: http://[HOST]:[PORT:8565]/health
 options:
@@ -73,6 +75,7 @@ schema:
   touch_enabled: bool
   touch_station: match(^c300x-[0-9a-f]{12}$)?
   touch_psk: password?
+  media_psk: password?
   always_encode: bool
   idle_stop_seconds: int(0,3600)
   reload_on_update: bool

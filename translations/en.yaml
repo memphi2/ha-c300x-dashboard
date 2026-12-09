@@ -62,6 +62,9 @@ configuration:
   touch_psk:
     name: Touch credential
     description: Set automatically by Home Assistant. No manual key is needed.
+  media_psk:
+    name: Media credential
+    description: Set by Home Assistant for the encrypted dashboard picture.
   touch_enabled:
     name: Touch input
     description: "Use 800×480 for touch. Other picture sizes are view-only. Touch uses HTTPS and a station credential."
@@ -88,5 +91,6 @@ configuration:
     description: "debug, info (default), warning or error. Tokens never appear in the log."
 network:
   8566/tcp: Authenticated touch over HTTPS.
-  8564/tcp: Dashboard stream (RTSP, no login). Enter rtsp://HOST:PORT/dash as the stream address.
-  8565/tcp: Still picture and health over HTTP (no touch input).
+  8567/tcp: Authenticated still picture over HTTPS.
+  8564/tcp: Dashboard stream (RTSPS when paired).
+  8565/tcp: Health over HTTP; still pictures only before media pairing.

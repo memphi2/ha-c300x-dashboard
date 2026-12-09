@@ -16,6 +16,7 @@ import { pageAddress, SUPERVISOR_URL } from "./options.js";
 import { Pacer } from "./pacer.js";
 import { Supervised } from "./supervise.js";
 import { secureTouchServer } from "./secure-touch.js";
+import { secureMediaGate, secureStillServer } from "./secure-media.js";
 import { childEnv } from "./workdir.js";
 
 const PUBLISH_WAIT_MS = 10000;
@@ -174,7 +175,9 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     throw new Error(`no stream after ${PUBLISH_WAIT_MS / 1000} s; page is ${browser.state}`);
   }
 
-  const gate = new Gate({ upstreamPort: innerRtspPort, ensureStream, log });
+  const media = config.media_psk ? { identity: config.touch_station, psk: config.media_psk } : null;
+  const gateOptions = { upstreamPort: innerRtspPort, ensureStream, log };
+  const gate = media ? secureMediaGate(media, gateOptions) : new Gate(gateOptions);
   gate.on("clients", (count) => {
     clearTimeout(idleTimer);
     idleTimer = null;
@@ -214,7 +217,12 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     still: (format) => browser.still(format),
     touch: (steps) => browser.touch(steps),
   };
-  const server = http.createServer(createHandler(handlers));
+  const handle = createHandler(handlers);
+  const server = http.createServer((req, res) => {
+    if (media && req.url !== "/health") return res.writeHead(404).end();
+    return handle(req, res);
+  });
+  const mediaStill = media && secureStillServer(media, handle);
   let secureServer;
   server.on("clientError", (_error, socket) => socket.destroy());
 
@@ -223,6 +231,10 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(config.http_port, "0.0.0.0", resolve);
+    });
+    if (mediaStill) await new Promise((resolve, reject) => {
+      mediaStill.once("error", reject);
+      mediaStill.listen(config.still_https_port, "0.0.0.0", resolve);
     });
     if (config.touch_enabled) {
       try {
@@ -246,6 +258,7 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     }
     await gate.listen(config.rtsp_port);
   } catch (error) {
+    if (mediaStill) mediaStill.close();
     server.close();
     secureServer?.close();
     secureServer?.closeAllConnections();
@@ -255,7 +268,7 @@ export async function startRenderer({ config: given, log, executables, workDir, 
   rtspServer.start();
   browser.start();
   if (config.always_encode) encoder.start();
-  log.info("Renderer", `stream rtsp://<this host>:${config.rtsp_port}/${config.rtsp_path}, still on ${config.http_port}, touch ${secureServer ? `HTTPS on ${config.touch_https_port}` : "off"}`);
+  log.info("Renderer", `stream ${media ? "rtsps" : "rtsp"}://<this host>:${config.rtsp_port}/${config.rtsp_path}, still on ${media ? config.still_https_port : config.http_port}, touch ${secureServer ? `HTTPS on ${config.touch_https_port}` : "off"}`);
 
   return {
     config,
@@ -266,6 +279,10 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     health,
     async stop() {
       clearTimeout(idleTimer);
+      if (mediaStill) await new Promise((resolve) => {
+        mediaStill.close(resolve);
+        mediaStill.closeAllConnections();
+      });
       if (secureServer) {
         const closed = new Promise((resolve) => secureServer.close(resolve));
         secureServer.closeAllConnections();
