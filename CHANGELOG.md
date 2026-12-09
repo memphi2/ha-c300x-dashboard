@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.3
+
+- On the Energy or History panel, swipe down from the top edge of the monitor
+  to return to the last dashboard view without reloading it.
+
 ## 0.1.2
 
 - Links to Home Assistant's Energy and History panels stay open on the monitor.
