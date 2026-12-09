@@ -10,6 +10,22 @@
 export const DECIDE_PX = 12;
 export const SWIPE_MIN_PX = 120;
 export const SWIPE_MAX_MS = 1000;
+const TOP_EDGE_PX = 24;
+
+export function atTopEdge(point, { zoom, cropTop }) {
+  return point.y * zoom - cropTop < TOP_EDGE_PX;
+}
+
+export function headingDown(start, point, zoom) {
+  const dy = point.y - start.y;
+  return dy * zoom >= DECIDE_PX && dy >= 2 * Math.abs(point.x - start.x);
+}
+
+export function isDownSwipe({ start, end, maxDx, ms }, zoom) {
+  const dy = end.y - start.y;
+  return ms >= 0 && ms <= SWIPE_MAX_MS && dy * zoom >= SWIPE_MIN_PX &&
+    dy >= 2 * Math.max(Math.abs(end.x - start.x), maxDx);
+}
 
 // Which way a finger went from start to point (page points; zoom turns them
 // into picture pixels): null while it is still within a tap's jitter,
@@ -100,7 +116,7 @@ function showInPage(url) {
   if (!ha || !ha.hass || !ha.hass.connected) return false;
   const target = new URL(url);
   if (target.origin !== location.origin) return false;
-  history.replaceState(null, "", target.pathname + target.search);
+  history.replaceState(null, "", target.pathname + target.search + target.hash);
   const event = new Event("location-changed", { bubbles: true, composed: true });
   event.detail = { replace: true };
   window.dispatchEvent(event);

@@ -90,10 +90,10 @@ test("a swipe that starts on a slider, a sideways scroller or a dialog stays wit
 
 // A browser whose page is a stand-in: what it is sent is recorded; the
 // control check answers `control`, the switch in the page answers `inPage`.
-function standIn({ dashboards = THREE, control = null, inPage = true, state = "ready" } = {}) {
+function standIn({ dashboards = THREE, control = null, inPage = true, state = "ready", zoom = 1 } = {}) {
   const lines = [];
   const browser = new Browser({
-    config: options({ dashboards }),
+    config: options({ dashboards, zoom }),
     log: createLog({ level: "debug", write: (line) => lines.push(line) }),
     executable: "/nonexistent",
     profileDir: "/var/tmp/renderer-gesture-test-unused",
@@ -224,4 +224,30 @@ test("with one dashboard every touch reaches the page, sideways swipes included"
   assert.deepEqual(sent, [...page(10), ...page(8)]);
   assert.equal(browser.current, 0);
   assert.deepEqual(opened, []);
+});
+
+for (const panel of ["/energy", "/history?entity_id=sensor.power"]) {
+  test(`top-edge swipe from ${panel} returns to the exact dashboard view without reloading`, async () => {
+    const { browser, sent, opened } = standIn({ dashboards: ["/lovelace/0"], zoom: 1.5 });
+    assert.ok(browser.config.cropTop > 24);
+    const view = "http://ha:8123/lovelace/sensors?kiosk#power";
+    browser.navigated(view);
+    browser.navigated(`http://ha:8123${panel}`);
+    await drag(browser, { x: 400, y: 7 }, { x: 400, y: 175 });
+    assert.deepEqual(sent, ["touchStart", "touchCancel", `show ${view}`]);
+    assert.deepEqual(opened, []);
+    assert.equal(browser.current, 0);
+  });
+}
+
+test("the top-edge gesture does not change ordinary scrolling or leave the dashboard", async () => {
+  const { browser, sent } = standIn();
+  browser.navigated("http://ha:8123/lovelace/0");
+  await drag(browser, { x: 400, y: 5 }, { x: 400, y: 160 });
+  browser.navigated("http://ha:8123/energy");
+  await drag(browser, { x: 400, y: 40 }, { x: 400, y: 195 });
+  assert.deepEqual(sent, [...page(10), ...page(10)]);
+  sent.length = 0;
+  await drag(browser, { x: 400, y: 5 }, { x: 400, y: 50 });
+  assert.deepEqual(sent, ["touchStart", "touchMove", "touchMove", "touchCancel"]);
 });

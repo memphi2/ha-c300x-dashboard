@@ -50,9 +50,12 @@ slider, a switch, a color picker, a sideways scrolling card or in an open
 dialog stays with that control. With one dashboard a sideways swipe goes to
 the dashboard as it is.
 
-The browser stays on the configured dashboards or the Home Assistant Energy
-and History panels. A gesture never goes back in its history. If the page
-goes anywhere else, for example through a link to
+On Home Assistant's Energy or History panel, swipe straight down from the
+very top edge of the picture to return to the last dashboard view. A scroll
+that starts farther down stays on the panel. This does not use browser history.
+
+The browser stays on the configured dashboards or the Energy and History
+panels. If the page goes anywhere else, for example through a link to
 another dashboard, to the settings or to another site, the app opens the
 dashboard it showed before again.
 

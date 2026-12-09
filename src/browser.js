@@ -5,8 +5,8 @@ import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 
 import { Cdp } from "./cdp.js";
-import { leftDashboard } from "./dashboard.js";
-import { classifySwipe, controlExpression, heading, nextIndex, showExpression } from "./gesture.js";
+import { isAuxiliaryPanel, leftDashboard } from "./dashboard.js";
+import { atTopEdge, classifySwipe, controlExpression, heading, headingDown, isDownSwipe, nextIndex, showExpression } from "./gesture.js";
 import { Supervised } from "./supervise.js";
 import { treeMemoryMb } from "./procstat.js";
 import { childEnv, ownedDir, removeDir } from "./workdir.js";
@@ -161,6 +161,8 @@ export class Browser extends EventEmitter {
   }
 
   resetPage() {
+    this.panelUrl = null;
+    this.lastDashboardUrl = null;
     this.loadedAt = 0;
     this.loadedVersion = null;
     this.wasDisconnected = false;
@@ -224,7 +226,7 @@ export class Browser extends EventEmitter {
     cdp.on("Page.frameNavigated", ({ frame }, session) => {
       if (session !== this.session || !frame || frame.parentId) return;
       this.mainFrameId = frame.id;
-      this.navigated(frame.url);
+      this.navigated(frame.url + (frame.urlFragment || ""));
     });
     cdp.on("Page.navigatedWithinDocument", ({ frameId, url }, session) => {
       if (session === this.session && frameId === this.mainFrameId) this.navigated(url);
@@ -287,9 +289,14 @@ export class Browser extends EventEmitter {
   // outside the allowed views is opened again. While loading, the page
   // watch decides.
   navigated(url) {
-    if (this.state !== "ready") return;
     const where = leftDashboard(url, this.config);
-    if (!where) return;
+    const parsed = !where && URL.canParse(url) ? new URL(url) : null;
+    this.panelUrl = null;
+    if (parsed?.origin === new URL(this.pageUrl).origin) {
+      if (isAuxiliaryPanel(parsed.pathname)) this.panelUrl = parsed.href;
+      else if (!parsed.pathname.startsWith("/auth/")) this.lastDashboardUrl = parsed.href;
+    }
+    if (this.state !== "ready" || !where) return;
     const now = Date.now();
     const again = now - this.returnedAt < RETURN_CALM_MS;
     this.returnedAt = now;
@@ -488,24 +495,31 @@ export class Browser extends EventEmitter {
     });
   }
 
-  // Whether the page gets this touch. With one dashboard it gets all. With
-  // more, a gesture that goes clearly sideways and did not start on a control
-  // that is dragged sideways is taken from the page (touchCancel) once that
-  // shows; at its end it switches the dashboard if it was a swipe. Taps,
-  // holds, vertical scrolls and drags on such controls reach the page as
-  // they come.
+  // Give touches to the page unless a direction is recognized as navigation.
   async forPage(step) {
-    if (this.config.pageUrls.length < 2) return true;
     const now = Date.now();
+    const { zoom } = this.config;
+    const sideways = this.config.pageUrls.length > 1;
     if (step.type === "touchStart") {
-      this.gesture = { start: step, at: now, maxDy: 0, mode: "open", control: this.controlAt(step) };
+      const panel = this.state === "ready" && this.lastDashboardUrl && atTopEdge(step, this.config) ? this.panelUrl : null;
+      this.gesture = sideways || panel
+        ? { start: step, at: now, maxDy: 0, maxDx: 0, mode: "open", control: this.controlAt(step), panel }
+        : null;
       return true;
     }
     const gesture = this.gesture;
     if (!gesture) return true;
     gesture.maxDy = Math.max(gesture.maxDy, Math.abs(step.y - gesture.start.y));
+    gesture.maxDx = Math.max(gesture.maxDx, Math.abs(step.x - gesture.start.x));
     if (step.type === "touchEnd") {
       this.gesture = null;
+      if (gesture.mode === "back") {
+        if (this.panelUrl === gesture.panel && this.state === "ready" &&
+            isDownSwipe({ ...gesture, end: step, ms: now - gesture.at }, zoom)) {
+          await this.showInPage(this.lastDashboardUrl);
+        }
+        return false;
+      }
       if (gesture.mode !== "swipe") return true;
       const direction = classifySwipe({ start: gesture.start, end: step, maxDy: gesture.maxDy, ms: now - gesture.at }, this.config.zoom);
       if (direction) await this.switchDashboard(direction);
@@ -513,16 +527,17 @@ export class Browser extends EventEmitter {
       return false;
     }
     if (gesture.mode !== "open") return gesture.mode === "page";
-    const way = heading(gesture.start, step, this.config.zoom);
+    const way = heading(gesture.start, step, zoom);
     if (way === null) return true;
-    if (way === "sideways") {
+    const back = gesture.panel && headingDown(gesture.start, step, zoom);
+    if (back || (sideways && way === "sideways")) {
       const control = await gesture.control;
       if (!control) {
-        gesture.mode = "swipe";
+        gesture.mode = back ? "back" : "swipe";
         await this.dispatch("touchCancel");
         return false;
       }
-      this.log.debug("Touch", `sideways on ${control}: given to the page`);
+      this.log.debug("Touch", `${back ? "top-edge swipe" : "sideways"} on ${control}: given to the page`);
     }
     gesture.mode = "page";
     return true;
@@ -536,6 +551,17 @@ export class Browser extends EventEmitter {
     );
   }
 
+  async showInPage(url) {
+    if (!url || this.state !== "ready") return false;
+    try {
+      const result = await this.send("Runtime.evaluate", { expression: showExpression(url), returnByValue: true });
+      return !result.exceptionDetails && result.result.value === true;
+    } catch (error) {
+      this.log.debug("Touch", `switch in the page failed (${error.message})`);
+      return false;
+    }
+  }
+
   // Shows the next or the previous dashboard, after the last the first.
   // Within Home Assistant's frontend the page switches like its own links do,
   // without loading again; otherwise the dashboard is opened. The stream
@@ -544,18 +570,9 @@ export class Browser extends EventEmitter {
     const count = this.config.pageUrls.length;
     this.current = nextIndex(this.current, direction, count);
     this.log.info("Touch", `swipe: dashboard ${this.current + 1} of ${count}, ${this.dashboard}`);
-    if (this.state === "ready") {
-      let shown = false;
-      try {
-        const result = await this.send("Runtime.evaluate", { expression: showExpression(this.pageUrl), returnByValue: true });
-        shown = !result.exceptionDetails && result.result.value === true;
-      } catch (error) {
-        this.log.debug("Touch", `switch in the page failed (${error.message})`);
-      }
-      if (shown) {
-        await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));
-        return;
-      }
+    if (await this.showInPage(this.pageUrl)) {
+      await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));
+      return;
     }
     this.clearTimers();
     await this.navigate(`switched to ${this.dashboard}`);

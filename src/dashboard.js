@@ -8,6 +8,10 @@ export function dashboardPrefix(path) {
   return first ? `/${first}` : "";
 }
 
+export function isAuxiliaryPanel(path) {
+  return ["/energy", "/history"].some((panel) => path === panel || path.startsWith(`${panel}/`));
+}
+
 // Origin and path of an address, without its query, for the log.
 export function shortUrl(url) {
   try {
@@ -34,9 +38,7 @@ export function leftDashboard(url, config) {
   const home = new URL(config.pageUrls[0]);
   if (parsed.origin !== home.origin || home.origin === "null") return shortUrl(url);
   if (parsed.pathname.startsWith("/auth/")) return null;
-  for (const panel of ["/energy", "/history"]) {
-    if (parsed.pathname === panel || parsed.pathname.startsWith(`${panel}/`)) return null;
-  }
+  if (isAuxiliaryPanel(parsed.pathname)) return null;
   for (const dashboard of config.dashboards) {
     const prefix = dashboardPrefix(dashboard);
     if (!prefix || parsed.pathname === prefix || parsed.pathname.startsWith(`${prefix}/`)) return null;
