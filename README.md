@@ -18,7 +18,7 @@ integration, install a station agent, or change the doorbell card in HA.
 | Check | What you need |
 | --- | --- |
 | Indoor monitor | Classe 300X with firmware **1.7.19** or **2.0.2**. This dashboard page is not offered on C300X 3.0.6 or Classe 100X. |
-| Integration | A version offering **Display → Display pages → Page 0: HA dashboard**. This feature is in the 3.3.0 development line, not in 3.2.3. First connect the station using the [Classe 300X setup guide](https://github.com/memphi2/ha-bticino-c300x/blob/main/docs/classe-300x/1-setup.md). |
+| Integration | Connect the station using the [Classe 300X setup guide](https://github.com/memphi2/ha-bticino-c300x/blob/main/docs/classe-300x/1-setup.md), then configure **Display → Display pages → Page 0: HA dashboard**. |
 | Renderer host | Home Assistant with Supervisor on ARM64 or AMD64. The app builds locally during installation and needs internet for the build. No prebuilt renderer image is published. CI builds and tests both architectures; that is not a Pi 5 installation test. |
 | Network | The station must reach the renderer over your LAN. No external URL, DNS name or port forwarding is needed. |
 
