@@ -7,7 +7,7 @@ import net from "node:net";
 import { ViewerRequests } from "./rtsp-viewer.js";
 
 export class Gate extends EventEmitter {
-  constructor({ upstreamPort, ensureStream, log, headerTimeoutMs = 5000 }) {
+  constructor({ upstreamPort, ensureStream, log, headerTimeoutMs = 5000, createServer = net.createServer }) {
     super();
     this.upstreamPort = upstreamPort;
     this.ensureStream = ensureStream;
@@ -15,7 +15,12 @@ export class Gate extends EventEmitter {
     this.headerTimeoutMs = headerTimeoutMs;
     this.clients = new Set();
     this.sockets = new Set();
-    this.server = net.createServer((socket) => this.accept(socket));
+    this.connections = new Set();
+    this.server = createServer((socket) => this.accept(socket));
+    this.server.on("connection", (socket) => {
+      this.connections.add(socket);
+      socket.once("close", () => this.connections.delete(socket));
+    });
   }
 
   listen(port, host = "0.0.0.0") {
@@ -71,6 +76,7 @@ export class Gate extends EventEmitter {
   close() {
     const closed = new Promise((resolve) => this.server.close(resolve));
     for (const socket of this.sockets) socket.destroy();
+    for (const socket of this.connections) socket.destroy();
     return closed;
   }
 }
