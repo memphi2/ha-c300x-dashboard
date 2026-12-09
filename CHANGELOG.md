@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.4
+
+- Page 0 can now show encrypted live video (RTSPS) and still pictures (HTTPS).
+  With a compatible BTicino integration and station agent, save the detected
+  secure addresses in Page 0 to pair the monitor. No manual key entry is needed.
+- After pairing, HTTP still serves the health check but no dashboard pictures.
+
 ## 0.1.3
 
 - On the Energy or History panel, swipe down from the top edge of the monitor
