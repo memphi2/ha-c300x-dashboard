@@ -10,7 +10,12 @@
 export const DECIDE_PX = 12;
 export const SWIPE_MIN_PX = 120;
 export const SWIPE_MAX_MS = 1000;
-const TOP_EDGE_PX = 24;
+// The swipe back from a panel: it starts in the top band of the picture, a
+// finger's width rather than the screen's edge, and goes more down than
+// sideways. It may be shorter and slower than a sideways swipe.
+export const TOP_EDGE_PX = 72;
+export const BACK_MIN_PX = 80;
+export const BACK_MAX_MS = 1500;
 
 export function atTopEdge(point, { zoom, cropTop }) {
   return point.y * zoom - cropTop < TOP_EDGE_PX;
@@ -18,13 +23,13 @@ export function atTopEdge(point, { zoom, cropTop }) {
 
 export function headingDown(start, point, zoom) {
   const dy = point.y - start.y;
-  return dy * zoom >= DECIDE_PX && dy >= 2 * Math.abs(point.x - start.x);
+  return dy * zoom >= DECIDE_PX && dy >= Math.abs(point.x - start.x);
 }
 
 export function isDownSwipe({ start, end, maxDx, ms }, zoom) {
   const dy = end.y - start.y;
-  return ms >= 0 && ms <= SWIPE_MAX_MS && dy * zoom >= SWIPE_MIN_PX &&
-    dy >= 2 * Math.max(Math.abs(end.x - start.x), maxDx);
+  return ms >= 0 && ms <= BACK_MAX_MS && dy * zoom >= BACK_MIN_PX &&
+    dy >= Math.max(Math.abs(end.x - start.x), maxDx);
 }
 
 // Which way a finger went from start to point (page points; zoom turns them

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.1.5
+
+- The monitor's round back button on Page 0 goes back one page in the
+  dashboard first and leaves Page 0 only when there is nowhere to go back.
+  Holding it leaves Page 0 at once. Needs the BTicino C300X/C100X
+  integration 3.4.1.
+- Swiping down from the top of the monitor goes back one page on every
+  dashboard view, and on Energy and History. The swipe is easier to hit: it
+  may start anywhere in the top part of the picture, and a short swipe is
+  enough.
+
 ## 0.1.4
 
 - Page 0 can now show encrypted live video (RTSPS) and still pictures (HTTPS).

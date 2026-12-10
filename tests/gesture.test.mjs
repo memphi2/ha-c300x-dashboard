@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { Browser } from "../src/browser.js";
-import { classifySwipe, DECIDE_PX, heading, nextIndex, sidewaysControl, SWIPE_MAX_MS, SWIPE_MIN_PX } from "../src/gesture.js";
+import { BACK_MAX_MS, BACK_MIN_PX, classifySwipe, DECIDE_PX, heading, isDownSwipe, nextIndex, sidewaysControl, SWIPE_MAX_MS, SWIPE_MIN_PX, TOP_EDGE_PX } from "../src/gesture.js";
 import { createLog } from "../src/log.js";
 import { parseOptions } from "../src/options.js";
 import { touchSteps } from "../src/touch.js";
@@ -245,9 +245,51 @@ test("the top-edge gesture does not change ordinary scrolling or leave the dashb
   browser.navigated("http://ha:8123/lovelace/0");
   await drag(browser, { x: 400, y: 5 }, { x: 400, y: 160 });
   browser.navigated("http://ha:8123/energy");
-  await drag(browser, { x: 400, y: 40 }, { x: 400, y: 195 });
+  await drag(browser, { x: 400, y: 80 }, { x: 400, y: 235 });
   assert.deepEqual(sent, [...page(10), ...page(10)]);
   sent.length = 0;
   await drag(browser, { x: 400, y: 5 }, { x: 400, y: 50 });
   assert.deepEqual(sent, ["touchStart", "touchMove", "touchMove", "touchCancel"]);
+});
+
+test("the swipe back starts in a finger-wide top band and may be short, slow and a little slanted", async () => {
+  assert.deepEqual([TOP_EDGE_PX, BACK_MIN_PX, BACK_MAX_MS], [72, 80, 1500]);
+  const down = (dx, dy, ms, maxDx = 0) => isDownSwipe({ start: { x: 400, y: 10 }, end: { x: 400 + dx, y: 10 + dy }, maxDx, ms }, 1);
+  assert.equal(down(0, 80, 1500), true);
+  assert.equal(down(0, 79, 300), false);
+  assert.equal(down(0, 120, 1501), false);
+  assert.equal(down(70, 90, 300), true);
+  assert.equal(down(100, 90, 300), false);
+  assert.equal(down(0, 90, 300, 95), false);
+
+  const { browser, sent } = standIn({ dashboards: ["/lovelace/0"] });
+  const view = "http://ha:8123/lovelace/0";
+  browser.navigated(view);
+  browser.navigated("http://ha:8123/energy");
+  await drag(browser, { x: 400, y: 60 }, { x: 440, y: 150 }, { moves: 6 });
+  assert.deepEqual(sent.slice(-1), [`show ${view}`]);
+});
+
+test("a top-edge swipe on a dashboard view goes back one page; on the first page it reaches the page", async () => {
+  const { browser, sent, opened } = standIn({ dashboards: ["/lovelace/0"] });
+  browser.navigated("http://ha:8123/lovelace/0");
+  browser.navigated("http://ha:8123/lovelace/lights");
+  await drag(browser, { x: 400, y: 10 }, { x: 400, y: 160 });
+  assert.deepEqual(sent, ["touchStart", "touchCancel", "show http://ha:8123/lovelace/0"]);
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0"]);
+  assert.deepEqual(opened, []);
+  sent.length = 0;
+  await drag(browser, { x: 400, y: 10 }, { x: 400, y: 160 });
+  assert.deepEqual(sent, page(10));
+});
+
+test("the monitor's back button waits for the touches before it", async () => {
+  const { browser, sent } = standIn({ dashboards: ["/lovelace/0"] });
+  browser.navigated("http://ha:8123/lovelace/0");
+  browser.navigated("http://ha:8123/lovelace/lights");
+  browser.touch(touchSteps({ type: "hold", x: 400, y: 300, ms: 30 }, browser.config));
+  const went = browser.queueBack();
+  assert.equal(await went, true);
+  assert.deepEqual(sent, ["touchStart", "touchEnd", "show http://ha:8123/lovelace/0"]);
+  assert.equal(await browser.queueBack(), false);
 });
