@@ -128,7 +128,7 @@ for (const control of ["ha-control-slider", "ha-more-info-dialog (dialog)", "inp
     await clock.advance(3000);
     assert.deepEqual(scrolls, []);
     assert.equal(sent.at(-1), "touchEnd");
-    assert.match(lines.join(""), new RegExp(`flick on ${control.replace(/[()]/g, "\\$&")}: no momentum`));
+    assert.ok(lines.join("").includes(`flick on ${control}: no momentum`));
   });
 }
 
