@@ -88,6 +88,59 @@ export function pageScript(config) {
     if (s.theme) localStorage.setItem("selectedTheme", JSON.stringify(s.theme));
     if (s.hideSidebar) localStorage.setItem("dockedSidebar", JSON.stringify("always_hidden"));
   } catch (error) {}
+  if (s.theme && typeof WebSocket === "function") {
+    // The frontend also loads a theme saved in the user's profile and
+    // prefers it. Hide it from this browser only; the profile is not changed.
+    const Native = WebSocket;
+    const themeIds = new WeakMap();
+    const wrapped = new WeakMap();
+    const blank = (socket, event) => {
+      const ids = themeIds.get(socket);
+      if (!ids || typeof event.data !== "string") return event;
+      let message;
+      try { message = JSON.parse(event.data); } catch (error) { return event; }
+      let changed = false;
+      for (const item of [].concat(message)) {
+        if (item && ids.has(item.id) && item.type === "event" && item.event && item.event.value != null) {
+          item.event.value = null;
+          changed = true;
+        }
+      }
+      return changed ? new MessageEvent("message", { data: JSON.stringify(message) }) : event;
+    };
+    window.WebSocket = class extends Native {
+      send(data) {
+        try {
+          for (const item of [].concat(JSON.parse(data))) {
+            if (item && item.type === "frontend/subscribe_user_data" && item.key === "theme") {
+              if (!themeIds.has(this)) themeIds.set(this, new Set());
+              themeIds.get(this).add(item.id);
+            }
+          }
+        } catch (error) {}
+        return super.send(data);
+      }
+      addEventListener(type, listener, options) {
+        if (type !== "message" || typeof listener !== "function") return super.addEventListener(type, listener, options);
+        if (!wrapped.has(this)) wrapped.set(this, new WeakMap());
+        let inner = wrapped.get(this).get(listener);
+        if (!inner) {
+          inner = (event) => listener.call(this, blank(this, event));
+          wrapped.get(this).set(listener, inner);
+        }
+        return super.addEventListener(type, inner, options);
+      }
+      removeEventListener(type, listener, options) {
+        return super.removeEventListener(type, (type === "message" && wrapped.get(this)?.get(listener)) || listener, options);
+      }
+      set onmessage(listener) {
+        super.onmessage = typeof listener === "function" ? (event) => listener.call(this, blank(this, event)) : listener;
+      }
+      get onmessage() {
+        return super.onmessage;
+      }
+    };
+  }
 })();`;
 }
 
