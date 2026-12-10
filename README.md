@@ -8,6 +8,14 @@ Use your Classe 300X indoor monitor as a touch display for Home Assistant.
 Show a dashboard you already use, or make a small one for the hallway. Tap a
 light, scroll through a view, or swipe between the dashboards you selected.
 
+<p align="center">
+  <img src="docs/dashboard-example.webp" alt="The alternative display: a small Home Assistant dashboard in dark mode at 800×480 with tiles for device temperature and CPU, stair light, forwarding, video messages, ringer volume and mute, door unlock, text memos and answering machine" width="640">
+</p>
+
+**Example:** the alternative display. The monitor shows a dashboard you
+choose at 800×480, its own resolution; here a small test dashboard in dark
+mode. The app draws the view and streams it to the monitor.
+
 **You need two parts.** This app runs on the Home Assistant host and draws
 the dashboard. The [BTicino C300X/C100X integration](https://github.com/memphi2/ha-bticino-c300x)
 adds the page to the **station display**. The app does not replace the
