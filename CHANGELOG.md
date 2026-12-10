@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.6
+
+- A flick on the monitor keeps the page scrolling after the finger lifts and
+  slows down like on a phone. The next touch stops it.
+- The `dark` and `light` themes apply again on Home Assistant 2026.12, even
+  when the signed-in user saved another theme in the profile. The profile
+  stays unchanged.
+
 ## 0.1.5
 
 - The monitor's round back button on Page 0 goes back one page in the
