@@ -183,3 +183,110 @@ test("the first dashboard is opened at the start and again after the page left t
   await Promise.resolve();
   assert.deepEqual(opened, ["http://ha:8123/dashboard-door/display", "http://ha:8123/lovelace/0"]);
 });
+
+// The way back: the allowed pages shown since the dashboard was opened.
+function historyStandIn(extra = {}, { inPage = true, echo = true } = {}) {
+  const standin = standIn(extra);
+  const { browser } = standin;
+  const shown = [];
+  const opened = [];
+  browser.showInPage = async (url) => {
+    shown.push(url);
+    // The frontend reports the address before the evaluation returns.
+    if (inPage && echo) browser.navigated(url);
+    return inPage;
+  };
+  browser.navigate = async (detail, { url = browser.pageUrl, history = [] } = {}) => {
+    opened.push(url);
+    browser.history = history;
+    browser.setState("loading", detail);
+  };
+  return { ...standin, shown, opened };
+}
+
+test("each allowed page is added once; the same page or a redirect below it replaces it", () => {
+  const { browser } = historyStandIn();
+  browser.navigated("http://ha:8123/lovelace");
+  browser.navigated("http://ha:8123/lovelace/0");
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0"]);
+  browser.navigated("http://ha:8123/lovelace/lights");
+  browser.navigated("http://ha:8123/history?entity_id=sensor.a");
+  browser.navigated("http://ha:8123/history?entity_id=sensor.a&start_date=2026-12-10");
+  browser.navigated("http://ha:8123/lovelace/lights");
+  assert.deepEqual(browser.history, [
+    "http://ha:8123/lovelace/0",
+    "http://ha:8123/lovelace/lights",
+    "http://ha:8123/history?entity_id=sensor.a&start_date=2026-12-10",
+    "http://ha:8123/lovelace/lights",
+  ]);
+});
+
+test("sign-in, error and outside pages are not added, and the way back holds 20 pages", () => {
+  const { browser } = historyStandIn();
+  browser.setState("loading");
+  browser.navigated("http://ha:8123/lovelace/0");
+  browser.navigated("http://ha:8123/auth/authorize?client_id=x");
+  browser.navigated("chrome-error://chromewebdata/");
+  browser.navigated("about:blank");
+  browser.navigated("https://example.org/lovelace/1");
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0"]);
+  for (let i = 1; i <= 25; i++) browser.navigated(`http://ha:8123/lovelace/${i}`);
+  assert.equal(browser.history.length, 20);
+  assert.equal(browser.history[0], "http://ha:8123/lovelace/6");
+  assert.equal(browser.history.at(-1), "http://ha:8123/lovelace/25");
+});
+
+test("back shows the page before in the page, once per press, until there is none", async () => {
+  const { browser, shown, opened } = historyStandIn({ dashboards: ["/lovelace/0", "/dashboard-door/0"] });
+  browser.setState("ready");
+  assert.equal(await browser.back(), false);
+  browser.navigated("http://ha:8123/lovelace/0");
+  assert.equal(await browser.back(), false);
+  browser.navigated("http://ha:8123/lovelace/lights");
+  browser.navigated("http://ha:8123/energy");
+  browser.setState("loading");
+  assert.equal(await browser.back(), false);
+  browser.setState("ready");
+  assert.equal(await browser.back(), true);
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0", "http://ha:8123/lovelace/lights"]);
+  assert.equal(await browser.back(), true);
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0"]);
+  assert.equal(await browser.back(), false);
+  assert.deepEqual(shown, ["http://ha:8123/lovelace/lights", "http://ha:8123/lovelace/0"]);
+  assert.deepEqual(opened, []);
+});
+
+test("outside Home Assistant's frontend back opens the page before, keeping the way back", async () => {
+  const { browser, shown, opened } = historyStandIn({}, { inPage: false });
+  browser.setState("ready");
+  for (const view of ["0", "a", "b"]) browser.navigated(`http://ha:8123/lovelace/${view}`);
+  assert.equal(await browser.back(), true);
+  assert.deepEqual(shown, ["http://ha:8123/lovelace/a"]);
+  assert.deepEqual(opened, ["http://ha:8123/lovelace/a"]);
+  browser.navigated("http://ha:8123/lovelace/a");
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0", "http://ha:8123/lovelace/a"]);
+});
+
+test("a sideways switch and a new load of the dashboard start the way back again", async () => {
+  const { browser } = historyStandIn({ dashboards: ["/lovelace/0", "/dashboard-door/0"] });
+  browser.setState("ready");
+  browser.navigated("http://ha:8123/lovelace/0");
+  browser.navigated("http://ha:8123/lovelace/lights");
+  await browser.switchDashboard("next");
+  assert.deepEqual(browser.history, ["http://ha:8123/dashboard-door/0"]);
+  assert.equal(await browser.back(), false);
+
+  const loaded = new Browser({
+    config: options(),
+    log: createLog({ level: "error", write: () => {} }),
+    executable: "/nonexistent",
+    profileDir: "/var/tmp/renderer-browser-test-unused",
+  });
+  loaded.send = async () => ({});
+  loaded.later = () => {};
+  loaded.navigated("http://ha:8123/lovelace/0");
+  loaded.navigated("http://ha:8123/energy");
+  await loaded.navigate();
+  loaded.navigated("http://ha:8123/lovelace/0");
+  assert.deepEqual(loaded.history, ["http://ha:8123/lovelace/0"]);
+});

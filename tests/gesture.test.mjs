@@ -269,3 +269,27 @@ test("the swipe back starts in a finger-wide top band and may be short, slow and
   await drag(browser, { x: 400, y: 60 }, { x: 440, y: 150 }, { moves: 6 });
   assert.deepEqual(sent.slice(-1), [`show ${view}`]);
 });
+
+test("a top-edge swipe on a dashboard view goes back one page; on the first page it reaches the page", async () => {
+  const { browser, sent, opened } = standIn({ dashboards: ["/lovelace/0"] });
+  browser.navigated("http://ha:8123/lovelace/0");
+  browser.navigated("http://ha:8123/lovelace/lights");
+  await drag(browser, { x: 400, y: 10 }, { x: 400, y: 160 });
+  assert.deepEqual(sent, ["touchStart", "touchCancel", "show http://ha:8123/lovelace/0"]);
+  assert.deepEqual(browser.history, ["http://ha:8123/lovelace/0"]);
+  assert.deepEqual(opened, []);
+  sent.length = 0;
+  await drag(browser, { x: 400, y: 10 }, { x: 400, y: 160 });
+  assert.deepEqual(sent, page(10));
+});
+
+test("the monitor's back button waits for the touches before it", async () => {
+  const { browser, sent } = standIn({ dashboards: ["/lovelace/0"] });
+  browser.navigated("http://ha:8123/lovelace/0");
+  browser.navigated("http://ha:8123/lovelace/lights");
+  browser.touch(touchSteps({ type: "hold", x: 400, y: 300, ms: 30 }, browser.config));
+  const went = browser.queueBack();
+  assert.equal(await went, true);
+  assert.deepEqual(sent, ["touchStart", "touchEnd", "show http://ha:8123/lovelace/0"]);
+  assert.equal(await browser.queueBack(), false);
+});

@@ -4,7 +4,7 @@ import { touchSteps } from "./touch.js";
 
 const TOUCH_BODY_LIMIT = 1024;
 
-function deliver(req, res, { config, touch, log }) {
+function deliver(req, res, { config, touch, back, log }) {
   const chunks = [];
   let size = 0;
   req.on("data", (chunk) => {
@@ -20,6 +20,15 @@ function deliver(req, res, { config, touch, log }) {
       return res.writeHead(400).end();
     }
     if (body?.type === "pair_check") { res.writeHead(204).end(); return; }
+    // The monitor's back button: it leaves the dashboard itself on 409.
+    if (body?.type === "back") {
+      back().then((went) => {
+        log.debug("Touch", `back: ${went ? "went back" : "nowhere to go back"}`);
+        if (went) res.writeHead(204).end();
+        else res.writeHead(409, { "Content-Length": 0 }).end();
+      });
+      return;
+    }
     const steps = touchSteps(body, config);
     if (!steps) return res.writeHead(400).end();
     // The display reads no answer: reply first, then act.

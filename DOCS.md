@@ -50,10 +50,14 @@ slider, a switch, a color picker, a sideways scrolling card or in an open
 dialog stays with that control. With one dashboard a sideways swipe goes to
 the dashboard as it is.
 
-On Home Assistant's Energy or History panel, swipe down from the top of the
-monitor (the top 72 pixels) to return to the last dashboard view. A short
-swipe is enough. A scroll that starts farther down stays on the panel. This
-does not use browser history.
+After a tap opened another view or the Energy or History panel, swipe down
+from the top of the monitor (the top 72 pixels) to go back one page. A short
+swipe is enough. A scroll that starts farther down stays on the page, and on
+the page the dashboard started with the swipe reaches the page as before.
+The monitor's round back button also goes back one page first; where there
+is no page to go back to, it leaves the dashboard page as before. The way
+back holds the last 20 pages and starts again when a sideways swipe changes
+the dashboard or the dashboard is loaded again.
 
 The browser stays on the configured dashboards or the Energy and History
 panels. If the page goes anywhere else, for example through a link to

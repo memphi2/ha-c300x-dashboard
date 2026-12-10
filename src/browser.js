@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 
 import { Cdp } from "./cdp.js";
-import { isAuxiliaryPanel, leftDashboard } from "./dashboard.js";
+import { leftDashboard, shortUrl } from "./dashboard.js";
 import { atTopEdge, classifySwipe, controlExpression, heading, headingDown, isDownSwipe, nextIndex, showExpression } from "./gesture.js";
 import { Supervised } from "./supervise.js";
 import { treeMemoryMb } from "./procstat.js";
@@ -23,6 +23,8 @@ const FAR_FUTURE_MS = 4102444800000;
 // A page that leaves the dashboard again within this time is brought back
 // with the growing retry wait instead of at once.
 const RETURN_CALM_MS = 30000;
+// Pages kept for the way back, the shown one included.
+const HISTORY_MAX = 20;
 
 export function chromiumArgs(config, { profileDir, noSandbox }) {
   const args = [
@@ -159,8 +161,9 @@ export class Browser extends EventEmitter {
   }
 
   resetPage() {
-    this.panelUrl = null;
-    this.lastDashboardUrl = null;
+    // The allowed pages shown since the dashboard was opened, the shown one
+    // last: the way back.
+    this.history = [];
     this.loadedAt = 0;
     this.loadedVersion = null;
     this.wasDisconnected = false;
@@ -265,12 +268,15 @@ export class Browser extends EventEmitter {
     this.emit("gone");
   }
 
-  async navigate(detail = "") {
+  // Opens the dashboard, or with url another allowed page that keeps the
+  // pages before it (history) for the way back.
+  async navigate(detail = "", { url = this.pageUrl, history = [] } = {}) {
     this.resetPage();
+    this.history = history;
     this.setState("loading", detail);
     let failure;
     try {
-      const result = await this.send("Page.navigate", { url: this.pageUrl });
+      const result = await this.send("Page.navigate", { url });
       failure = result.errorText || "";
     } catch (error) {
       failure = error.message;
@@ -288,12 +294,7 @@ export class Browser extends EventEmitter {
   // watch decides.
   navigated(url) {
     const where = leftDashboard(url, this.config);
-    const parsed = !where && URL.canParse(url) ? new URL(url) : null;
-    this.panelUrl = null;
-    if (parsed?.origin === new URL(this.pageUrl).origin) {
-      if (isAuxiliaryPanel(parsed.pathname)) this.panelUrl = parsed.href;
-      else if (!parsed.pathname.startsWith("/auth/")) this.lastDashboardUrl = parsed.href;
-    }
+    if (!where) this.remember(url);
     if (this.state !== "ready" || !where) return;
     const now = Date.now();
     const again = now - this.returnedAt < RETURN_CALM_MS;
@@ -306,6 +307,46 @@ export class Browser extends EventEmitter {
     this.log.warning("Browser", `the page left the dashboard for ${where}; it is opened again`);
     this.clearTimers();
     this.navigate(`left the dashboard for ${where}`);
+  }
+
+  // An allowed page in the history. The same page (another query or
+  // fragment) or one below the shown page replaces the shown one: the
+  // frontend redirects /lovelace to /lovelace/0 and keeps the History
+  // panel's dates in the address, and back must not lead into them again.
+  // Sign-in and error pages are not kept.
+  remember(url) {
+    if (!URL.canParse(url)) return;
+    const parsed = new URL(url);
+    if (parsed.origin !== new URL(this.pageUrl).origin || parsed.pathname.startsWith("/auth/")) return;
+    const shown = this.history.at(-1);
+    const path = shown && new URL(shown).pathname.replace(/\/+$/, "");
+    if (shown && (parsed.pathname.replace(/\/+$/, "") === path || parsed.pathname.startsWith(`${path}/`))) {
+      this.history[this.history.length - 1] = parsed.href;
+      return;
+    }
+    this.history.push(parsed.href);
+    if (this.history.length > HISTORY_MAX) this.history.shift();
+  }
+
+  // Shows the page before the shown one: true, or false where there is none
+  // and the monitor leaves the dashboard itself.
+  async back() {
+    if (this.state !== "ready" || this.history.length < 2) return false;
+    this.history.pop();
+    const url = this.history.at(-1);
+    this.log.info("Touch", `back to ${shortUrl(url)}`);
+    // The navigation this causes is the same page and replaces, not adds.
+    if (await this.showInPage(url)) return true;
+    this.clearTimers();
+    await this.navigate(`back to ${shortUrl(url)}`, { url, history: this.history.slice(0, -1) });
+    return true;
+  }
+
+  // back() for the monitor's back button, after the touches before it.
+  queueBack() {
+    const result = this.touchQueue.then(() => this.back());
+    this.touchQueue = result.catch((error) => this.log.debug("Touch", `back failed (${error.message})`));
+    return result.catch(() => false);
   }
 
   retryLater(reason, wait = this.retryMs) {
@@ -499,9 +540,9 @@ export class Browser extends EventEmitter {
     const { zoom } = this.config;
     const sideways = this.config.pageUrls.length > 1;
     if (step.type === "touchStart") {
-      const panel = this.state === "ready" && this.lastDashboardUrl && atTopEdge(step, this.config) ? this.panelUrl : null;
-      this.gesture = sideways || panel
-        ? { start: step, at: now, maxDy: 0, maxDx: 0, mode: "open", control: this.controlAt(step), panel }
+      const from = this.state === "ready" && this.history.length > 1 && atTopEdge(step, this.config) ? this.history.at(-1) : null;
+      this.gesture = sideways || from
+        ? { start: step, at: now, maxDy: 0, maxDx: 0, mode: "open", control: this.controlAt(step), from }
         : null;
       return true;
     }
@@ -512,9 +553,8 @@ export class Browser extends EventEmitter {
     if (step.type === "touchEnd") {
       this.gesture = null;
       if (gesture.mode === "back") {
-        if (this.panelUrl === gesture.panel && this.state === "ready" &&
-            isDownSwipe({ ...gesture, end: step, ms: now - gesture.at }, zoom)) {
-          await this.showInPage(this.lastDashboardUrl);
+        if (this.history.at(-1) === gesture.from && isDownSwipe({ ...gesture, end: step, ms: now - gesture.at }, zoom)) {
+          await this.back();
         }
         return false;
       }
@@ -527,7 +567,7 @@ export class Browser extends EventEmitter {
     if (gesture.mode !== "open") return gesture.mode === "page";
     const way = heading(gesture.start, step, zoom);
     if (way === null) return true;
-    const back = gesture.panel && headingDown(gesture.start, step, zoom);
+    const back = gesture.from && headingDown(gesture.start, step, zoom);
     if (back || (sideways && way === "sideways")) {
       const control = await gesture.control;
       if (!control) {
@@ -568,6 +608,7 @@ export class Browser extends EventEmitter {
     const count = this.config.pageUrls.length;
     this.current = nextIndex(this.current, direction, count);
     this.log.info("Touch", `swipe: dashboard ${this.current + 1} of ${count}, ${this.dashboard}`);
+    this.history = [this.pageUrl];
     if (await this.showInPage(this.pageUrl)) {
       await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));
       return;
