@@ -9,6 +9,7 @@ import { leftDashboard, shortUrl } from "./dashboard.js";
 import { atTopEdge, classifySwipe, controlExpression, heading, headingDown, isDownSwipe, nextIndex, showExpression } from "./gesture.js";
 import { Supervised } from "./supervise.js";
 import { treeMemoryMb } from "./procstat.js";
+import { Fling, flickSpeed, releaseVelocity, SCROLL_FUNCTION, scrollerExpression, VELOCITY_WINDOW_MS } from "./momentum.js";
 import { childEnv, ownedDir, removeDir } from "./workdir.js";
 
 const WATCH_MS = 5000;
@@ -25,6 +26,11 @@ const FAR_FUTURE_MS = 4102444800000;
 const RETURN_CALM_MS = 30000;
 // Pages kept for the way back, the shown one included.
 const HISTORY_MAX = 20;
+const SYSTEM_CLOCK = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  clearTimeout: (timer) => clearTimeout(timer),
+};
 
 export function chromiumArgs(config, { profileDir, noSandbox }) {
   const args = [
@@ -88,6 +94,59 @@ export function pageScript(config) {
     if (s.theme) localStorage.setItem("selectedTheme", JSON.stringify(s.theme));
     if (s.hideSidebar) localStorage.setItem("dockedSidebar", JSON.stringify("always_hidden"));
   } catch (error) {}
+  if (s.theme && typeof WebSocket === "function") {
+    // The frontend also loads a theme saved in the user's profile and
+    // prefers it. Hide it from this browser only; the profile is not changed.
+    const Native = WebSocket;
+    const themeIds = new WeakMap();
+    const wrapped = new WeakMap();
+    const blank = (socket, event) => {
+      const ids = themeIds.get(socket);
+      if (!ids || typeof event.data !== "string") return event;
+      let message;
+      try { message = JSON.parse(event.data); } catch (error) { return event; }
+      let changed = false;
+      for (const item of [].concat(message)) {
+        if (item && ids.has(item.id) && item.type === "event" && item.event && item.event.value != null) {
+          item.event.value = null;
+          changed = true;
+        }
+      }
+      return changed ? new MessageEvent("message", { data: JSON.stringify(message) }) : event;
+    };
+    window.WebSocket = class extends Native {
+      send(data) {
+        try {
+          for (const item of [].concat(JSON.parse(data))) {
+            if (item && item.type === "frontend/subscribe_user_data" && item.key === "theme") {
+              if (!themeIds.has(this)) themeIds.set(this, new Set());
+              themeIds.get(this).add(item.id);
+            }
+          }
+        } catch (error) {}
+        return super.send(data);
+      }
+      addEventListener(type, listener, options) {
+        if (type !== "message" || typeof listener !== "function") return super.addEventListener(type, listener, options);
+        if (!wrapped.has(this)) wrapped.set(this, new WeakMap());
+        let inner = wrapped.get(this).get(listener);
+        if (!inner) {
+          inner = (event) => listener.call(this, blank(this, event));
+          wrapped.get(this).set(listener, inner);
+        }
+        return super.addEventListener(type, inner, options);
+      }
+      removeEventListener(type, listener, options) {
+        return super.removeEventListener(type, (type === "message" && wrapped.get(this)?.get(listener)) || listener, options);
+      }
+      set onmessage(listener) {
+        super.onmessage = typeof listener === "function" ? (event) => listener.call(this, blank(this, event)) : listener;
+      }
+      get onmessage() {
+        return super.onmessage;
+      }
+    };
+  }
 })();`;
 }
 
@@ -105,8 +164,9 @@ const PROBE = `(() => {
 })()`;
 
 export class Browser extends EventEmitter {
-  constructor({ config, log, executable, profileDir, noSandbox, spawnOptions = {}, identity = {} }) {
+  constructor({ config, log, executable, profileDir, noSandbox, spawnOptions = {}, identity = {}, clock = SYSTEM_CLOCK }) {
     super();
+    this.clock = clock;
     this.config = config;
     this.log = log;
     this.profileDir = profileDir;
@@ -119,9 +179,14 @@ export class Browser extends EventEmitter {
     this.onFrame = null;
     this.stills = {};
     this.touchQueue = Promise.resolve();
-    // The gesture the finger is in, while it can still be a swipe between
-    // dashboards.
+    // The gesture the finger is in: it can still be a swipe between
+    // dashboards or back, and its last moves give the speed of a flick.
     this.gesture = null;
+    // The scroll that goes on after a flick, and touch starts not yet given
+    // to the page: a flick waiting behind one does not start.
+    this.fling = null;
+    this.flingRun = 0;
+    this.startsQueued = 0;
     this.retryMs = RETRY_MIN_MS;
     this.timers = new Set();
     this.mainFrameId = null;
@@ -198,10 +263,12 @@ export class Browser extends EventEmitter {
   clearTimers() {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
+    this.stopFling("the page changes");
   }
 
   setState(state, detail = "") {
     if (state === this.state && detail === this.detail) return;
+    this.stopFling(`the page is ${state}`);
     this.state = state;
     this.detail = detail;
     this.emit("state", state);
@@ -293,6 +360,7 @@ export class Browser extends EventEmitter {
   // outside the allowed views is opened again. While loading, the page
   // watch decides.
   navigated(url) {
+    this.stopFling("the page went to another address");
     const where = leftDashboard(url, this.config);
     if (!where) this.remember(url);
     if (this.state !== "ready" || !where) return;
@@ -331,6 +399,7 @@ export class Browser extends EventEmitter {
   // Shows the page before the shown one: true, or false where there is none
   // and the monitor leaves the dashboard itself.
   async back() {
+    this.stopFling("back");
     if (this.state !== "ready" || this.history.length < 2) return false;
     this.history.pop();
     const url = this.history.at(-1);
@@ -344,6 +413,7 @@ export class Browser extends EventEmitter {
 
   // back() for the monitor's back button, after the touches before it.
   queueBack() {
+    this.stopFling("back");
     const result = this.touchQueue.then(() => this.back());
     this.touchQueue = result.catch((error) => this.log.debug("Touch", `back failed (${error.message})`));
     return result.catch(() => false);
@@ -517,11 +587,23 @@ export class Browser extends EventEmitter {
     return pending;
   }
 
+  // Only the display's own touches (one per request) fling; a tap, hold or
+  // swipe request is a fixed gesture. Those count from their arrival: the
+  // speed of a flick must not grow while they wait here.
   touch(steps) {
+    const arrived = steps.length === 1 ? this.clock.now() : null;
+    const starts = steps.filter((step) => step.type === "touchStart").length;
+    if (starts) this.stopFling("a new touch");
+    this.startsQueued += starts;
     this.touchQueue = this.touchQueue.then(async () => {
       for (const step of steps) {
         if (step.wait) await new Promise((resolve) => setTimeout(resolve, step.wait));
-        if (await this.forPage(step)) await this.dispatch(step.type, step);
+        if (step.type === "touchStart") this.startsQueued -= 1;
+        const gesture = this.gesture;
+        if (await this.forPage(step, arrived ?? this.clock.now())) {
+          await this.dispatch(step.type, step);
+          if (step.type === "touchEnd" && steps.length === 1 && gesture?.mode === "page") this.flick(gesture);
+        }
       }
     }).catch((error) => this.log.debug("Touch", `not delivered (${error.message})`));
     return this.touchQueue;
@@ -535,19 +617,19 @@ export class Browser extends EventEmitter {
   }
 
   // Give touches to the page unless a direction is recognized as navigation.
-  async forPage(step) {
-    const now = Date.now();
+  async forPage(step, now = this.clock.now()) {
     const { zoom } = this.config;
     const sideways = this.config.pageUrls.length > 1;
     if (step.type === "touchStart") {
+      this.stopFling("a new touch");
       const from = this.state === "ready" && this.history.length > 1 && atTopEdge(step, this.config) ? this.history.at(-1) : null;
-      this.gesture = sideways || from
-        ? { start: step, at: now, maxDy: 0, maxDx: 0, mode: "open", control: this.controlAt(step), from }
-        : null;
+      this.gesture = { start: step, at: now, maxDy: 0, maxDx: 0, mode: "open", control: this.controlAt(step), from, samples: [{ t: now, x: step.x, y: step.y }] };
       return true;
     }
     const gesture = this.gesture;
     if (!gesture) return true;
+    gesture.samples.push({ t: now, x: step.x, y: step.y });
+    while (now - gesture.samples[0].t > 2 * VELOCITY_WINDOW_MS && gesture.samples.length > 2) gesture.samples.shift();
     gesture.maxDy = Math.max(gesture.maxDy, Math.abs(step.y - gesture.start.y));
     gesture.maxDx = Math.max(gesture.maxDx, Math.abs(step.x - gesture.start.x));
     if (step.type === "touchEnd") {
@@ -581,6 +663,56 @@ export class Browser extends EventEmitter {
     return true;
   }
 
+  // After a scroll that went to the page: a flick goes on scrolling what the
+  // finger scrolled, unless the gesture started on a control.
+  async flick(gesture) {
+    const speed = flickSpeed(releaseVelocity(gesture.samples));
+    if (!speed || this.startsQueued > 0 || this.state !== "ready") return;
+    const run = ++this.flingRun;
+    const control = await gesture.control;
+    if (run !== this.flingRun) return;
+    if (control) {
+      this.log.debug("Touch", `flick on ${control}: no momentum`);
+      return;
+    }
+    const end = gesture.samples.at(-1);
+    const group = `momentum-${run}`;
+    let scroller;
+    try {
+      const result = await this.send("Runtime.evaluate", { expression: scrollerExpression(end, speed > 0), objectGroup: group });
+      scroller = result.exceptionDetails ? null : result.result.objectId;
+    } catch (error) {
+      this.log.debug("Touch", `flick without a scroller (${error.message})`);
+      return;
+    }
+    if (!scroller) return;
+    if (run !== this.flingRun) {
+      this.send("Runtime.releaseObjectGroup", { objectGroup: group }).catch(() => {});
+      return;
+    }
+    this.log.debug("Touch", `flick: ${speed.toFixed(2)} px/ms`);
+    this.fling = new Fling({
+      speed,
+      clock: this.clock,
+      scroll: async (dy) => {
+        const result = await this.send("Runtime.callFunctionOn", { objectId: scroller, functionDeclaration: SCROLL_FUNCTION, arguments: [{ value: dy }], returnByValue: true });
+        if (result.exceptionDetails) throw new Error("the scroller is gone");
+        return result.result.value === true;
+      },
+      done: (reason) => {
+        this.log.debug("Touch", `flick ended: ${reason}`);
+        if (run === this.flingRun) this.fling = null;
+        this.send("Runtime.releaseObjectGroup", { objectGroup: group }).catch(() => {});
+      },
+    });
+  }
+
+  stopFling(reason) {
+    this.flingRun += 1;
+    if (this.fling) this.fling.stop(reason);
+    this.fling = null;
+  }
+
   // Asked before the page gets the touch, answered while the finger moves.
   controlAt(point) {
     return this.send("Runtime.evaluate", { expression: controlExpression(point), returnByValue: true }).then(
@@ -605,6 +737,7 @@ export class Browser extends EventEmitter {
   // without loading again; otherwise the dashboard is opened. The stream
   // goes on either way.
   async switchDashboard(direction) {
+    this.stopFling("another dashboard");
     const count = this.config.pageUrls.length;
     this.current = nextIndex(this.current, direction, count);
     this.log.info("Touch", `swipe: dashboard ${this.current + 1} of ${count}, ${this.dashboard}`);

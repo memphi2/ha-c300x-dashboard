@@ -35,7 +35,9 @@ connection from the monitor before saving touch. [Move touch to another monitor]
 ## Touch
 
 Touches on the display reach the dashboard as real touches: tap, long press,
-scroll and sideways swipes, passed on as they are.
+scroll and sideways swipes, passed on as they are. A flick keeps the page
+scrolling after the finger lifts and slows down like on a phone; the next
+touch stops it.
 Use **800×480** for touch. Other picture sizes are view-only, even for an
 already paired monitor. Returning to 800×480 keeps the existing pairing.
 
@@ -119,7 +121,7 @@ Every option has a description in the app's **Configuration** tab. In short:
 | Dashboards | `/lovelace/0` | Paths of the views to show (1 to 10); the first at the start, a sideways swipe changes. |
 | Home Assistant address | empty | Only for HTTPS, another port, or outside the app. |
 | Access token | empty | Sign in as a user of your choice. |
-| Theme | `dark` | `dark`, `light` or `configured` (the user's theme). |
+| Theme | `dark` | `dark`, `light` or `configured` (the user's theme). `dark` and `light` apply even when the signed-in user saved another theme in the profile; the profile stays unchanged. |
 | Address query | empty | Text after `?`, for example `kiosk`. |
 | Hide the sidebar / the header, Header height | on / on / 56 | The top bar is cut out of the picture; touches are moved to match. |
 | Picture width, height, Zoom | 800, 480, 1 | Size of stream and still; zoom of the page. |
