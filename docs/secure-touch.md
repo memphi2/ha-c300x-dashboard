@@ -25,10 +25,13 @@ visible on the dashboard.
 ## Change monitors
 
 1. In the **old monitor's** integration options, turn Page 0 off and save.
-2. In the **renderer app's Configuration**, clear **Monitor identifier**
-   and both credentials (**Touch** and **Media**). Clearing the media credential
-   re-enables unpaired pictures on the LAN. Leave **Touch input** on, save and restart the
-   renderer. Neither monitor can send touches until the next step.
-3. In the **new monitor's** integration options, enable Page 0 with the
-   detected addresses and save. HA supplies the new credential and confirms
-   it from that monitor. Do not copy the old key or the maintenance token.
+   Home Assistant clears the monitor identifier and both credentials in the
+   renderer. Until the next step its pictures are unencrypted on the LAN
+   again, as before the first pairing. Removing the old monitor's
+   integration entry releases the renderer the same way.
+2. In the **new monitor's** integration options, enable Page 0 with the
+   detected addresses and save. HA supplies the new credentials and confirms
+   them from that monitor.
+
+If the Page 0 form names another monitor, the renderer is still paired with
+it: turn Page 0 off there first.
