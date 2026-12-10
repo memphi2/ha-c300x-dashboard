@@ -35,7 +35,9 @@ connection from the monitor before saving touch. [Move touch to another monitor]
 ## Touch
 
 Touches on the display reach the dashboard as real touches: tap, long press,
-scroll and sideways swipes, passed on as they are.
+scroll and sideways swipes, passed on as they are. A flick keeps the page
+scrolling after the finger lifts and slows down like on a phone; the next
+touch stops it.
 Use **800×480** for touch. Other picture sizes are view-only, even for an
 already paired monitor. Returning to 800×480 keeps the existing pairing.
 

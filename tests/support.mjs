@@ -1,5 +1,5 @@
-// Shared by the integration test and scripts/measure.mjs: a local page that
-// reports its touches, and a viewer that watches the stream's brightness.
+// Shared by the tests and scripts/measure.mjs: a local page that reports its
+// touches, a viewer that watches the stream's brightness, and a test clock.
 
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -135,3 +135,35 @@ export function post(url, body) {
 }
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A clock whose time only moves when the test says so.
+export function fakeClock() {
+  let now = 0;
+  let timers = [];
+  const clock = {
+    now: () => now,
+    setTimeout: (fn, ms) => {
+      const timer = { fn, at: now + ms };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeout: (timer) => {
+      timers = timers.filter((other) => other !== timer);
+    },
+    pending: () => timers.length,
+    async advance(ms) {
+      const until = now + ms;
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers[0];
+        if (!next || next.at > until) break;
+        timers.shift();
+        now = next.at;
+        next.fn();
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      }
+      now = until;
+    },
+  };
+  return clock;
+}
