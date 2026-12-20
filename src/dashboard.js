@@ -38,6 +38,7 @@ export function leftDashboard(url, config) {
   const home = new URL(config.pageUrls[0]);
   if (parsed.origin !== home.origin || home.origin === "null") return shortUrl(url);
   if (parsed.pathname.startsWith("/auth/")) return null;
+  if (config.alarmUrl && parsed.pathname === new URL(config.alarmUrl).pathname) return null;
   if (isAuxiliaryPanel(parsed.pathname)) return null;
   for (const dashboard of config.dashboards) {
     const prefix = dashboardPrefix(dashboard);

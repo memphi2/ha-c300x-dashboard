@@ -119,7 +119,7 @@ Every option has a description in the app's **Configuration** tab. In short:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | Dashboards | `/lovelace/0` | Paths of the views to show (1 to 10); the first at the start, a sideways swipe changes. |
-| Alarm dashboard | `1` | On a paired monitor in Renderer mode, the Alarm button opens this entry from Dashboards. For example, put the alarm view second and select 2. |
+| Alarm dashboard path | Empty | Enter the path of the Home Assistant view for the monitor’s Alarm button, for example `/lovelace/alarm`. Paired touch is required. Leave this path out of **Dashboards** to keep it out of the swipe rotation. Back or a sideways swipe returns to the previous dashboard. |
 | Home Assistant address | empty | Only for HTTPS, another port, or outside the app. |
 | Access token | empty | Sign in as a user of your choice. |
 | Theme | `dark` | `dark`, `light` or `configured` (the user's theme). `dark` and `light` apply even when the signed-in user saved another theme in the profile; the profile stays unchanged. |

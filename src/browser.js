@@ -194,6 +194,7 @@ export class Browser extends EventEmitter {
     this.returnedAt = -Infinity;
     // The dashboard shown, as index into the option dashboards.
     this.current = 0;
+    this.beforeAlarm = 0;
     this.resetPage();
     this.process = new Supervised({
       name: "Chromium",
@@ -218,11 +219,11 @@ export class Browser extends EventEmitter {
   }
 
   get pageUrl() {
-    return this.config.pageUrls[this.current];
+    return this.current === null ? this.config.alarmUrl : this.config.pageUrls[this.current];
   }
 
   get dashboard() {
-    return this.config.dashboards[this.current];
+    return this.current === null ? this.config.alarm_dashboard : this.config.dashboards[this.current];
   }
 
   resetPage() {
@@ -400,7 +401,12 @@ export class Browser extends EventEmitter {
   // and the monitor leaves the dashboard itself.
   async back() {
     this.stopFling("back");
-    if (this.state !== "ready" || this.history.length < 2) return false;
+    if (this.state !== "ready") return false;
+    if (this.history.length < 2) {
+      if (this.current !== null) return false;
+      await this.selectDashboard(this.beforeAlarm);
+      return true;
+    }
     this.history.pop();
     const url = this.history.at(-1);
     this.log.info("Touch", `back to ${shortUrl(url)}`);
@@ -422,9 +428,9 @@ export class Browser extends EventEmitter {
   queueAlarm() {
     this.stopFling("alarm dashboard");
     const result = this.touchQueue.then(async () => {
-      const index = this.config.alarm_dashboard - 1;
-      if (!this.config.pageUrls[index] || this.gesture) return false;
-      await this.selectDashboard(index);
+      if (!this.config.alarmUrl || this.gesture) return false;
+      if (this.current !== null) this.beforeAlarm = this.current;
+      await this.selectDashboard(null);
       return true;
     }).catch(() => false);
     this.touchQueue = result;
@@ -631,7 +637,7 @@ export class Browser extends EventEmitter {
   // Give touches to the page unless a direction is recognized as navigation.
   async forPage(step, now = this.clock.now()) {
     const { zoom } = this.config;
-    const sideways = this.config.pageUrls.length > 1;
+    const sideways = this.current === null || this.config.pageUrls.length > 1;
     if (step.type === "touchStart") {
       this.stopFling("a new touch");
       const from = this.state === "ready" && this.history.length > 1 && atTopEdge(step, this.config) ? this.history.at(-1) : null;
@@ -751,12 +757,12 @@ export class Browser extends EventEmitter {
   async switchDashboard(direction) {
     this.stopFling("another dashboard");
     const count = this.config.pageUrls.length;
-    await this.selectDashboard(nextIndex(this.current, direction, count));
+    await this.selectDashboard(this.current === null ? this.beforeAlarm : nextIndex(this.current, direction, count));
   }
 
   async selectDashboard(index) {
     this.current = index;
-    this.log.info("Touch", `dashboard ${index + 1} of ${this.config.pageUrls.length}, ${this.dashboard}`);
+    this.log.info("Touch", index === null ? "alarm dashboard" : `dashboard ${index + 1} of ${this.config.pageUrls.length}, ${this.dashboard}`);
     this.history = [this.pageUrl];
     if (await this.showInPage(this.pageUrl)) {
       await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));

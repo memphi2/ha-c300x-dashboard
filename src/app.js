@@ -198,7 +198,7 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     encoding: encoder.running,
     viewers: gate.clients.size,
     captured_frames: pacer.captured,
-    // The dashboard shown: its place in the option dashboards (from 0) and
+    // The dashboard shown: its place in the option dashboards (from 0, null for the separate alarm view) and
     // its path.
     dashboard_index: browser.current,
     dashboard_path: browser.dashboard,

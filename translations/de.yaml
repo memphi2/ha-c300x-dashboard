@@ -1,7 +1,7 @@
 configuration:
   alarm_dashboard:
-    name: Alarm-Dashboard
-    description: "Nummer des Eintrags unter Dashboards, den die Alarmtaste am Monitor öffnet. Der erste Eintrag hat die Nummer 1."
+    name: Alarm-Dashboard-Adresse
+    description: "Pfad der HA-Ansicht für die Alarmtaste, z. B. /lovelace/alarm. Nicht unter Dashboards eintragen. Leer lassen, wenn keine Alarmansicht gewünscht ist."
   dashboards:
     name: Dashboards
     description: "Pfade der Dashboard-Ansichten, wie sie im Browser nach dem Host stehen, zum Beispiel /lovelace/0 oder /dashboard-tuer/display. 1 bis 10 Einträge. Der erste wird beim Start gezeigt; bei mehreren zeigt ein seitliches Wischen auf dem Display den nächsten (Finger nach links) oder den vorigen (Finger nach rechts), nach dem letzten wieder den ersten."

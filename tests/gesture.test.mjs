@@ -90,7 +90,7 @@ test("a swipe that starts on a slider, a sideways scroller or a dialog stays wit
 
 // A browser whose page is a stand-in: what it is sent is recorded; the
 // control check answers `control`, the switch in the page answers `inPage`.
-function standIn({ dashboards = THREE, alarm_dashboard = 1, control = null, inPage = true, state = "ready", zoom = 1 } = {}) {
+function standIn({ dashboards = THREE, alarm_dashboard = "", control = null, inPage = true, state = "ready", zoom = 1 } = {}) {
   const lines = [];
   const browser = new Browser({
     config: options({ dashboards, alarm_dashboard, zoom }),
@@ -283,12 +283,40 @@ test("a top-edge swipe on a dashboard view goes back one page; on the first page
   assert.deepEqual(sent, page(10));
 });
 
-test("the alarm button opens only a configured dashboard number", async () => {
-  const { browser } = standIn({ dashboards: THREE, alarm_dashboard: 3 });
+test("the alarm shortcut is separate from the swipe list and returns to the previous dashboard", async () => {
+  const { browser, sent } = standIn({ alarm_dashboard: "/security/alarm" });
+  await browser.switchDashboard("next");
   assert.equal(await browser.queueAlarm(), true);
+  assert.equal(browser.dashboard, "/security/alarm");
+  assert.ok(sent.includes("show http://ha:8123/security/alarm"));
+  browser.navigated("http://ha:8123/security/alarm?view=1");
+  assert.equal(browser.returns.count, 0);
+  assert.equal(await browser.queueAlarm(), true);
+  assert.equal(await browser.queueBack(), true);
+  assert.equal(browser.dashboard, THREE[1]);
+  await browser.switchDashboard("next");
   assert.equal(browser.dashboard, THREE[2]);
-  const missing = standIn({ dashboards: ["/lovelace/0"], alarm_dashboard: 2 });
-  assert.equal(await missing.browser.queueAlarm(), false);
+  await browser.switchDashboard("next");
+  assert.equal(browser.dashboard, THREE[0]);
+});
+
+test("one regular dashboard still allows swiping out of the alarm view", async () => {
+  const { browser, opened } = standIn({ dashboards: ["/lovelace/0"], alarm_dashboard: "/security/alarm", inPage: false });
+  assert.equal(await browser.queueAlarm(), true);
+  assert.deepEqual(opened, ["http://ha:8123/security/alarm"]);
+  browser.setState("ready");
+  await drag(browser, { x: 600, y: 200 }, { x: 100, y: 200 });
+  assert.equal(browser.dashboard, "/lovelace/0");
+});
+
+test("alarm needs a local path and follows the renderer origin and query", async () => {
+  const { browser, sent } = standIn();
+  assert.equal(await browser.queueAlarm(), false);
+  assert.deepEqual(sent, []);
+  for (const alarm_dashboard of [1, "//other/path", "https://other/path", "/bad path", "/x?token=1"]) {
+    assert.equal(options({ alarm_dashboard }), undefined);
+  }
+  assert.equal(options({ alarm_dashboard: "/security/alarm", url_query: "kiosk" }).alarmUrl, "http://ha:8123/security/alarm?kiosk");
 });
 
 test("the monitor's back button waits for the touches before it", async () => {

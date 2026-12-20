@@ -14,7 +14,7 @@ const MONITOR_WIDTH = 800;
 const MONITOR_HEIGHT = 480;
 
 export const SPEC = {
-  alarm_dashboard: { type: "int", default: 1, min: 1, max: DASHBOARDS_MAX },
+  alarm_dashboard: { type: "str", optional: true, pattern: /^\/[^/\\\s?#][^\\\s?#]*$/, hint: "a path like /lovelace/alarm" },
   // The first is shown at the start; a sideways swipe on the display moves
   // to the next or the previous one.
   dashboards: { type: "paths", default: ["/lovelace/0"], min: 1, max: DASHBOARDS_MAX, pattern: /^\/[^\s?#]*$/, hint: "a path like /dashboard-name/view" },
@@ -191,6 +191,7 @@ export function pageAddress(options, origin) {
   const query = options.url_query ? `?${options.url_query}` : "";
   return {
     baseUrl: origin,
+    ...(options.alarm_dashboard && { alarmUrl: origin + options.alarm_dashboard + query }),
     pageUrls: options.dashboards.map((dashboard) => origin + dashboard + query),
   };
 }
