@@ -217,6 +217,7 @@ export async function startRenderer({ config: given, log, executables, workDir, 
     still: (format) => browser.still(format),
     touch: (steps) => browser.touch(steps),
     back: () => browser.queueBack(),
+    alarm: () => browser.queueAlarm(),
   };
   const handle = createHandler(handlers);
   const server = http.createServer((req, res) => {

@@ -30,6 +30,7 @@ test("back answers 204 after going back and an empty 409 on the same connection 
   const results = [true, false];
   const calls = [];
   const handlers = {
+    alarm: async () => true,
     config, log: { debug() {} }, touch() { calls.push("touch"); },
     back: () => new Promise((resolve) => setTimeout(() => { calls.push("back"); resolve(results.shift()); }, 30)),
   };
@@ -58,6 +59,7 @@ test("back answers 204 after going back and an empty 409 on the same connection 
   assert.doesNotMatch(none, /\r\nConnection: close\r\n/i);
   assert.ok(none.endsWith("\r\n\r\n"));
   assert.deepEqual(calls, ["back", "back"]);
+  assert.match(await exchange(socket, { type: "alarm" }), /^HTTP\/1\.1 204 /);
   assert.equal(ended, false);
   assert.equal(connections, 1);
 });

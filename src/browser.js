@@ -419,6 +419,18 @@ export class Browser extends EventEmitter {
     return result.catch(() => false);
   }
 
+  queueAlarm() {
+    this.stopFling("alarm dashboard");
+    const result = this.touchQueue.then(async () => {
+      const index = this.config.alarm_dashboard - 1;
+      if (!this.config.pageUrls[index] || this.gesture) return false;
+      await this.selectDashboard(index);
+      return true;
+    }).catch(() => false);
+    this.touchQueue = result;
+    return result;
+  }
+
   retryLater(reason, wait = this.retryMs) {
     this.setState("error", reason);
     this.log.warning("Browser", `${reason}; next try in ${Math.round(wait / 1000)} s`);
@@ -739,8 +751,12 @@ export class Browser extends EventEmitter {
   async switchDashboard(direction) {
     this.stopFling("another dashboard");
     const count = this.config.pageUrls.length;
-    this.current = nextIndex(this.current, direction, count);
-    this.log.info("Touch", `swipe: dashboard ${this.current + 1} of ${count}, ${this.dashboard}`);
+    await this.selectDashboard(nextIndex(this.current, direction, count));
+  }
+
+  async selectDashboard(index) {
+    this.current = index;
+    this.log.info("Touch", `dashboard ${index + 1} of ${this.config.pageUrls.length}, ${this.dashboard}`);
     this.history = [this.pageUrl];
     if (await this.showInPage(this.pageUrl)) {
       await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));

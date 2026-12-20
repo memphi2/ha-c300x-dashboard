@@ -90,10 +90,10 @@ test("a swipe that starts on a slider, a sideways scroller or a dialog stays wit
 
 // A browser whose page is a stand-in: what it is sent is recorded; the
 // control check answers `control`, the switch in the page answers `inPage`.
-function standIn({ dashboards = THREE, control = null, inPage = true, state = "ready", zoom = 1 } = {}) {
+function standIn({ dashboards = THREE, alarm_dashboard = 1, control = null, inPage = true, state = "ready", zoom = 1 } = {}) {
   const lines = [];
   const browser = new Browser({
-    config: options({ dashboards, zoom }),
+    config: options({ dashboards, alarm_dashboard, zoom }),
     log: createLog({ level: "debug", write: (line) => lines.push(line) }),
     executable: "/nonexistent",
     profileDir: "/var/tmp/renderer-gesture-test-unused",
@@ -281,6 +281,14 @@ test("a top-edge swipe on a dashboard view goes back one page; on the first page
   sent.length = 0;
   await drag(browser, { x: 400, y: 10 }, { x: 400, y: 160 });
   assert.deepEqual(sent, page(10));
+});
+
+test("the alarm button opens only a configured dashboard number", async () => {
+  const { browser } = standIn({ dashboards: THREE, alarm_dashboard: 3 });
+  assert.equal(await browser.queueAlarm(), true);
+  assert.equal(browser.dashboard, THREE[2]);
+  const missing = standIn({ dashboards: ["/lovelace/0"], alarm_dashboard: 2 });
+  assert.equal(await missing.browser.queueAlarm(), false);
 });
 
 test("the monitor's back button waits for the touches before it", async () => {

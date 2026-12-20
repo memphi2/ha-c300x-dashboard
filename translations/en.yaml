@@ -1,4 +1,7 @@
 configuration:
+  alarm_dashboard:
+    name: Alarm dashboard
+    description: "Number in the Dashboards list to open from the monitor's Alarm button. The first entry is 1."
   dashboards:
     name: Dashboards
     description: "Paths of the dashboard views to show, as in the browser's address bar after the host, for example /lovelace/0 or /dashboard-door/display. 1 to 10 entries. The first is shown at the start; with more than one, a sideways swipe on the display shows the next (finger to the left) or the previous one (finger to the right), after the last the first again."

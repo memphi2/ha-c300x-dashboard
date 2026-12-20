@@ -28,6 +28,7 @@ watchdog: http://[HOST]:[PORT:8565]/health
 options:
   dashboards:
     - /lovelace/0
+  alarm_dashboard: 1
   theme: dark
   hide_sidebar: true
   hide_header: true
@@ -54,6 +55,7 @@ options:
 schema:
   dashboards:
     - match(^/[^\s?#]*$)
+  alarm_dashboard: int(1,10)
   ha_url: match(^https?://[^\s/?#]+(:\d+)?/?$)?
   access_token: password?
   theme: list(dark|light|configured)

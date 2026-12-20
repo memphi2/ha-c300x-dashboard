@@ -14,6 +14,7 @@ const MONITOR_WIDTH = 800;
 const MONITOR_HEIGHT = 480;
 
 export const SPEC = {
+  alarm_dashboard: { type: "int", default: 1, min: 1, max: DASHBOARDS_MAX },
   // The first is shown at the start; a sideways swipe on the display moves
   // to the next or the previous one.
   dashboards: { type: "paths", default: ["/lovelace/0"], min: 1, max: DASHBOARDS_MAX, pattern: /^\/[^\s?#]*$/, hint: "a path like /dashboard-name/view" },
