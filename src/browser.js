@@ -351,10 +351,11 @@ export class Browser extends EventEmitter {
     }
     if (failure) {
       this.retryLater(`cannot open the dashboard (${failure})`);
-      return;
+      return false;
     }
     if (this.wantCast) await this.applyCast();
     this.later(() => this.watch(), LOAD_WATCH_MS);
+    return true;
   }
 
   // The main frame went somewhere: a shown dashboard that is left for a page
@@ -404,8 +405,7 @@ export class Browser extends EventEmitter {
     if (this.state !== "ready") return false;
     if (this.history.length < 2) {
       if (this.current !== null) return false;
-      await this.selectDashboard(this.beforeAlarm);
-      return true;
+      return this.selectDashboard(this.beforeAlarm);
     }
     this.history.pop();
     const url = this.history.at(-1);
@@ -430,8 +430,7 @@ export class Browser extends EventEmitter {
     const result = this.touchQueue.then(async () => {
       if (!this.config.alarmUrl || this.gesture) return false;
       if (this.current !== null) this.beforeAlarm = this.current;
-      await this.selectDashboard(null);
-      return true;
+      return this.selectDashboard(null);
     }).catch(() => false);
     this.touchQueue = result;
     return result;
@@ -761,14 +760,17 @@ export class Browser extends EventEmitter {
   }
 
   async selectDashboard(index) {
+    const previous = this.current;
     this.current = index;
     this.log.info("Touch", index === null ? "alarm dashboard" : `dashboard ${index + 1} of ${this.config.pageUrls.length}, ${this.dashboard}`);
     this.history = [this.pageUrl];
     if (await this.showInPage(this.pageUrl)) {
       await this.send("Page.resetNavigationHistory").catch((error) => this.log.debug("Browser", `history kept (${error.message})`));
-      return;
+      return true;
     }
     this.clearTimers();
-    await this.navigate(`switched to ${this.dashboard}`);
+    const accepted = await this.navigate(`switched to ${this.dashboard}`);
+    if (!accepted) this.current = previous;
+    return accepted;
   }
 }

@@ -117,6 +117,7 @@ function standIn({ dashboards = THREE, alarm_dashboard = "", control = null, inP
   browser.navigate = async (detail) => {
     opened.push(browser.pageUrl);
     browser.setState("loading", detail);
+    return true;
   };
   browser.setState(state);
   return { browser, sent, opened, lines };
@@ -307,6 +308,19 @@ test("one regular dashboard still allows swiping out of the alarm view", async (
   browser.setState("ready");
   await drag(browser, { x: 600, y: 200 }, { x: 100, y: 200 });
   assert.equal(browser.dashboard, "/lovelace/0");
+});
+
+test("a rejected browser navigation does not acknowledge the alarm or retry it later", async () => {
+  const { browser } = standIn({ alarm_dashboard: "/security/alarm", inPage: false });
+  delete browser.navigate;
+  browser.send = async (method) => method === "Page.navigate" ? { errorText: "ERR_FAILED" } : {};
+  try {
+    assert.equal(await browser.queueAlarm(), false);
+    assert.equal(browser.state, "error");
+    assert.equal(browser.dashboard, THREE[0]);
+  } finally {
+    browser.clearTimers();
+  }
 });
 
 test("alarm needs a local path and follows the renderer origin and query", async () => {
