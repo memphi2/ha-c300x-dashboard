@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.7
+
+- The monitor's Alarm button can open a separate Home Assistant view.
+  Set **Alarm dashboard path** to a path such as `/lovelace/alarm`.
+  Back or a sideways swipe returns to the previous dashboard.
+
 ## 0.1.6
 
 - A flick on the monitor keeps the page scrolling after the finger lifts and
