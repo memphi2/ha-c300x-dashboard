@@ -9,6 +9,15 @@ import { dashboardPrefix, leftDashboard, shortUrl } from "../src/dashboard.js";
 import { createLog } from "../src/log.js";
 import { pageAddress, parseOptions } from "../src/options.js";
 
+test("a separate alarm dashboard accepts its default view without widening the origin or path", () => {
+  const config = { dashboards: ["/dashboard-home/main"], pageUrls: ["http://ha/dashboard-home/main"], alarmUrl: "http://ha/lovelace/" };
+  assert.equal(leftDashboard("http://ha/lovelace/0?kiosk", config), null);
+  assert.ok(leftDashboard("http://ha/lovelace-other/0", config));
+  assert.ok(leftDashboard("http://elsewhere/lovelace/0", config));
+  config.alarmUrl = "http://ha/lovelace/alarm";
+  assert.ok(leftDashboard("http://ha/lovelace/other", config));
+});
+
 const options = (extra = {}) => parseOptions({ ha_url: "http://ha:8123", access_token: "t".repeat(40), ...extra }).config;
 
 test("Chromium gets no history navigation by overscroll", () => {
