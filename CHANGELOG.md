@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.8
+
+- **Alarm dashboard path** is now visible directly below **Dashboards**,
+  even when empty. Leave it blank to keep the shortcut disabled.
+
 ## 0.1.7
 
 - The monitor's Alarm button can open a separate Home Assistant view.

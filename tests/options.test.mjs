@@ -48,6 +48,13 @@ test("config.yaml offers every app option with the table's type, limits and defa
   assert.deepEqual(Object.keys(config.options).filter((key) => !appKeys.includes(key)), []);
 });
 
+test("the alarm path is visible next to dashboards even when unset", () => {
+  assert.deepEqual(Object.keys(config.schema).slice(0, 2), ["dashboards", "alarm_dashboard"]);
+  assert.equal(config.options.alarm_dashboard, "");
+  assert.ok(!config.schema.alarm_dashboard.endsWith("?"));
+  assert.match("", SPEC.alarm_dashboard.pattern);
+});
+
 test("config.yaml publishes the image's own ports with the health check on the HTTP port", () => {
   const rtsp = `${SPEC.rtsp_port.default}/tcp`;
   const httpPort = `${SPEC.http_port.default}/tcp`;
