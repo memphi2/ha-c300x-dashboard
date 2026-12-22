@@ -14,7 +14,7 @@ const MONITOR_WIDTH = 800;
 const MONITOR_HEIGHT = 480;
 
 export const SPEC = {
-  alarm_dashboard: { type: "str", optional: true, pattern: /^\/[^/\\\s?#][^\\\s?#]*$/, hint: "a path like /lovelace/alarm" },
+  alarm_dashboard: { type: "str", default: "", pattern: /^$|^\/[^/\\\s?#][^\\\s?#]*$/, hint: "a path like /lovelace/alarm" },
   // The first is shown at the start; a sideways swipe on the display moves
   // to the next or the previous one.
   dashboards: { type: "paths", default: ["/lovelace/0"], min: 1, max: DASHBOARDS_MAX, pattern: /^\/[^\s?#]*$/, hint: "a path like /dashboard-name/view" },
